@@ -5,6 +5,26 @@
  "count": 149,
  "sources": [
   {
+   "name": "직무등급 운영에 관한 지침",
+   "type": "지침",
+   "file": "지침_직무등급 운영에 관한 지침.md",
+   "revision": "2026.11.23",
+   "file_no": "244632",
+   "origin": "alio",
+   "collected_at": "2026-11-30",
+   "page_url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0146&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=52144&reportGbn=Y&bid_type=K1100"
+  },
+  {
+   "name": "인공지능전환 업무규정",
+   "type": "규정",
+   "file": "규정_인공지능전환 업무규정.md",
+   "revision": "2026.11.20",
+   "file_no": "244631",
+   "origin": "alio",
+   "collected_at": "2026-11-30",
+   "page_url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0146&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=54404&reportGbn=Y&bid_type=K1400"
+  },
+  {
    "name": "안전보건관리 규정",
    "type": "규정",
    "file": "규정_안전보건관리 규정.md",
@@ -323,16 +343,6 @@
    "origin": "alio",
    "collected_at": "2026-07-08",
    "page_url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0146&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=5979&reportGbn=Y&bid_type=K1100"
-  },
-  {
-   "name": "인공지능전환 업무규정",
-   "type": "규정",
-   "file": "규정_인공지능전환 업무규정.md",
-   "revision": "2026.03.31",
-   "file_no": "233410",
-   "origin": "alio",
-   "collected_at": "2026-10-27",
-   "page_url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0146&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=54404&reportGbn=Y&bid_type=K1400"
   },
   {
    "name": "채용업무처리지침",
@@ -1013,16 +1023,6 @@
    "origin": "alio",
    "collected_at": "2026-07-08",
    "page_url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0146&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=6268&reportGbn=Y&bid_type=K1400"
-  },
-  {
-   "name": "직무등급 운영에 관한 지침",
-   "type": "지침",
-   "file": "지침_직무등급 운영에 관한 지침.md",
-   "revision": "2024.04.29",
-   "file_no": "198252",
-   "origin": "alio",
-   "collected_at": "2026-07-08",
-   "page_url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0146&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=52144&reportGbn=Y&bid_type=K1100"
   },
   {
    "name": "교육훈련 운영지침",
