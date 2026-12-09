@@ -33,7 +33,7 @@ jobs:
         with:
           # 내용검토 상태 보고가 검토 당시 원문을 git 기록에서 찾는다.
           fetch-depth: 0
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
       # 지도 빌드는 표준 라이브러리만 사용한다. 검증이 실패하면 배포하지 않는다.
