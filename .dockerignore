@@ -53,5 +53,6 @@ AGENTS.md
 regulation_map/
 tests/test_regulation_map.py
 tests/test_regulation_map_refresh.py
+tests/test_regulation_map_ai_review.py
 tests/test_regulation_documents.py
 tests/test_map_model.cjs
