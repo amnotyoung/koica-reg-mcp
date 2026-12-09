@@ -18,6 +18,7 @@ import subprocess
 import sys
 import unicodedata
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
@@ -115,6 +116,30 @@ class Attachment:
 
 def _nfc(s: str) -> str:
     return unicodedata.normalize("NFC", s)
+
+
+@lru_cache(maxsize=1)
+def _alio_manifest(path: Path, mtime_ns: int) -> dict:
+    """매니페스트가 교체되면 기존 로컬 인덱스도 새 출처 정보를 읽는다."""
+    rows = json.loads(path.read_text(encoding="utf-8"))["sources"]
+    return {
+        (_nfc(row["name"]), _revision_date(row["revision"])): row
+        for row in rows if row.get("origin") == "alio" and row.get("revision")
+    }
+
+
+def source_metadata(item: Article | Attachment) -> dict:
+    path = ROOT / "data" / "sources.json"
+    date = _revision_date(item.revision)
+    row = {}
+    if date:
+        try:
+            manifest = _alio_manifest(path, path.stat().st_mtime_ns)
+            row = manifest.get((_nfc(item.source), date), {})
+        except FileNotFoundError:
+            pass  # 매니페스트가 없는 로컬 인덱스도 조회할 수 있다.
+    return {"revision": item.revision, "page_url": row.get("page_url"),
+            "collected_at": row.get("collected_at")}
 
 
 # source 부분일치 정규화: 공백 제거 → 흔한 한국어 연결어 제거
@@ -713,7 +738,7 @@ def _search_result(
         "type": key[0],
         "category": item.category,
         "source": item.source,
-        "revision": item.revision,
+        **source_metadata(item),
         "citation": item.citation,
         "snippet": make_snippet(item.body, position),
         "score": round(score, score_digits),
@@ -984,7 +1009,7 @@ def get_article(source: str, article: str) -> list[dict]:
     return [{
         "category": a.category,
         "source": a.source,
-        "revision": a.revision,
+        **source_metadata(a),
         "chapter": a.chapter,
         "article": a.article,
         "article_title": a.article_title,
@@ -995,7 +1020,7 @@ def get_article(source: str, article: str) -> list[dict]:
 
 
 def _article_range_for(source_nfc: str, articles: list[Article]) -> str:
-    nos = sorted({(a.article_no, a.article_sub) for a in articles if source_nfc in a.source})
+    nos = sorted({(a.article_no, a.article_sub) for a in articles if source_nfc == a.source})
     if not nos:
         return "(해당 source 없음)"
     first = f"제{nos[0][0]}조" + (f"의{nos[0][1]}" if nos[0][1] else "")
@@ -1008,6 +1033,25 @@ def _article_range_for(source_nfc: str, articles: list[Article]) -> str:
 # 하나가 CPU와 메모리를 모두 점유해 다른 모든 클라이언트를 멈춰 세운다.
 VERIFY_MAX_TEXT_CHARS = 20_000
 VERIFY_MAX_CITATIONS = 200
+
+
+_CITATION_LIST_SEPARATOR = re.compile(r"[ \t]*(?:[,·ㆍ~∼]|및|또는|내지|부터|에서|와|과|그리고)[ \t]*")
+_TITLE_QUOTES = {"」": "「", "』": "『", "”": "“", "’": "‘", '"': '"', "'": "'", "]": "["}
+
+
+def _citation_source(prefix: str, known_sources: list[str]) -> Optional[str]:
+    """조문 바로 앞의 규정명만 확인한다. 따옴표 안에서는 제목 전체가 일치해야 한다."""
+    text = re.sub(r"(?:의|에\s*따른|에\s*따르면)$", "", prefix.rstrip()).rstrip()
+    if text and text[-1] in _TITLE_QUOTES:
+        _, opening, title = text[:-1].rpartition(_TITLE_QUOTES[text[-1]])
+        title = title.strip()
+        return title if opening and title in known_sources else None
+    for source in known_sources:  # 긴 정식 명칭 우선
+        if text.endswith(source):
+            before = text[:-len(source)]
+            if not before or not (before[-1].isalnum() or before[-1] == "_"):
+                return source
+    return None
 
 
 def verify_citation(text: str) -> list[dict]:
@@ -1028,7 +1072,8 @@ def verify_citation(text: str) -> list[dict]:
     truncated_text = len(text) > VERIFY_MAX_TEXT_CHARS
     text_nfc = _nfc(text[:VERIFY_MAX_TEXT_CHARS])
     articles = load_index()
-    known_sources = sorted({a.source for a in articles}, key=len, reverse=True)
+    representatives = {a.source: a for a in articles}
+    known_sources = sorted(representatives, key=len, reverse=True)
 
     # 인용 1건마다 전체 조문을 훑지 않도록 (규정명, 조번호, 가지번호) 색인을
     # 한 번만 만든다. 인용이 하나뿐인 일반 호출에서도 기존 선형 탐색보다 빠르다.
@@ -1044,15 +1089,9 @@ def verify_citation(text: str) -> list[dict]:
             range_cache[src] = _article_range_for(src, articles)
         return range_cache[src]
 
-    def nearest_source(prefix: str) -> Optional[str]:
-        best, best_pos = None, -1
-        for src in known_sources:
-            pos = prefix.rfind(src)
-            # 끝에 가까운 매칭 우선, 동률이면 더 긴 라벨
-            if pos > best_pos or (pos == best_pos and best and len(src) > len(best)):
-                best_pos, best = pos, src
-        return best if best_pos >= 0 else None
-
+    previous_end = 0
+    matched_src = None
+    prefer_suppl = False
     results = []
     skipped = 0
     for m in CITATION_RE.finditer(text_nfc):
@@ -1060,8 +1099,13 @@ def verify_citation(text: str) -> list[dict]:
         if len(results) >= VERIFY_MAX_CITATIONS:
             skipped += 1
             continue
-        prefix = text_nfc[max(0, m.start() - 80): m.start()]
-        matched_src = nearest_source(prefix)
+        prefix = text_nfc[previous_end:m.start()]
+        if not _CITATION_LIST_SEPARATOR.fullmatch(prefix):
+            supplementary = re.search(r"부\s*칙$", prefix.rstrip())
+            prefer_suppl = supplementary is not None
+            name_context = prefix[:supplementary.start()] if supplementary else prefix
+            matched_src = _citation_source(name_context, known_sources)
+        previous_end = m.end()
         art = f"제{m.group(1)}조" + (f"의{m.group(2)}" if m.group(2) else "")
         full_cite = text_nfc[m.start(): m.end()]
         if not matched_src:
@@ -1073,29 +1117,31 @@ def verify_citation(text: str) -> list[dict]:
             continue
         no, sub = int(m.group(1)), int(m.group(2) or 0)
         cand = by_key.get((matched_src, no, sub), [])
-        # 인용 직전에 "부칙"이 있으면 부칙 조문 우선, 아니면 본칙 우선
-        prefer_suppl = "부칙" in text_nfc[max(0, m.start() - 15): m.start()]
+        # 부칙을 명시한 인용은 부칙에서만 찾는다.
         main = [a for a in cand if not a.is_supplementary]
         suppl = [a for a in cand if a.is_supplementary]
-        ordered = (suppl + main) if prefer_suppl else (main + suppl)
+        ordered = suppl if prefer_suppl else (main + suppl)
         hit = ordered[0] if ordered else None
+        source_label = f"{matched_src} 부칙" if prefer_suppl else matched_src
         if hit:
             cited_title = (m.group(3) or "").strip()
             # 정의·부연 괄호(이하 …)는 제목이 아니므로 내용검증 제외
             check_title = bool(cited_title) and not _DEF_PAREN_RE.search(cited_title)
             if check_title and not _title_matches(cited_title, hit.article_title):
                 results.append({
-                    "citation": f"{matched_src} {art}",
+                    "citation": f"{source_label} {art}",
+                    **source_metadata(hit),
                     "raw_match": full_cite,
                     "status": "content_mismatch",
                     "cited_title": cited_title,
                     "actual_title": hit.article_title,
-                    "message": f"{matched_src} {art}의 실제 제목은 '{hit.article_title}' — "
+                    "message": f"{source_label} {art}의 실제 제목은 '{hit.article_title}' — "
                                f"인용에 붙은 '{cited_title}'와 불일치(내용 환각 가능)",
                 })
             else:
                 results.append({
-                    "citation": f"{matched_src} {art}",
+                    "citation": f"{source_label} {art}",
+                    **source_metadata(hit),
                     "raw_match": full_cite,
                     "status": "ok",
                     "article_title": hit.article_title,
@@ -1104,10 +1150,11 @@ def verify_citation(text: str) -> list[dict]:
                 })
         else:
             results.append({
-                "citation": f"{matched_src} {art}",
+                "citation": f"{source_label} {art}",
                 "raw_match": full_cite,
+                **source_metadata(representatives[matched_src]),
                 "status": "not_found",
-                "message": f"{matched_src}에 {art} 없음 (실재: {article_range(matched_src)})",
+                "message": f"{source_label}에 {art} 없음 (규정 전체 범위: {article_range(matched_src)})",
             })
 
     if truncated_text or skipped:
@@ -1176,7 +1223,7 @@ def find_references(source: str, article: str, limit: int = 20,
     include_mermaid=True 이면 반환 dict에 "mermaid" 키로 flowchart 코드를 함께
     담는다 (claude.ai 등에서 인용망을 바로 시각화).
 
-    status는 ok / not_found / invalid_article 중 하나. 조문을 찾지 못한 경우도
+    status는 ok / ambiguous_source / not_found / invalid_article 중 하나. 조문을 찾지 못한 경우도
     오류가 아니라 빈 그래프(outgoing·incoming 0건)로 반환한다.
     """
     parsed = _parse_article_token(article)
@@ -1190,9 +1237,15 @@ def find_references(source: str, article: str, limit: int = 20,
     articles = load_index()
 
     src_ok = _source_selector(source, articles)
+    candidates = sorted({a.source for a in articles if src_ok(a.source)})
+    if len(candidates) > 1:
+        result = _empty_references(source, article, "ambiguous_source",
+                                   "후보 중 정확한 규정명을 선택해 다시 조회하세요.", include_mermaid)
+        result["candidates"] = candidates
+        return result
     targets = [
         a for a in articles
-        if src_ok(a.source) and a.article_no == no and a.article_sub == sub
+        if a.source in candidates and a.article_no == no and a.article_sub == sub
     ]
     if not targets:
         cite = f"제{no}조" + (f"의{sub}" if sub else "")
@@ -1209,6 +1262,7 @@ def find_references(source: str, article: str, limit: int = 20,
     target_art = target.article
 
     known_sources = sorted({a.source for a in articles}, key=len, reverse=True)
+    compact_names = {re.sub(r"\s+", "", name): name for name in known_sources}
 
     # ===== OUTGOING =====
     outgoing: list[dict] = []
@@ -1224,7 +1278,9 @@ def find_references(source: str, article: str, limit: int = 20,
             continue
         seen.add(key)
         consumed_spans.append((m.start(), m.end()))
-        matched_source = next((s for s in known_sources if cited_name in s or s in cited_name), None)
+        matched_source = compact_names.get(cited_name)
+        if not matched_source and m.group(2):
+            matched_source = _citation_source(m.group(2), known_sources)
         if matched_source:
             cited = next(
                 (a for a in articles if a.source == matched_source
@@ -1235,6 +1291,7 @@ def find_references(source: str, article: str, limit: int = 20,
                 outgoing.append({
                     "scope": "cross_regulation",
                     "citation": f"{cited.source} {cited.article}",
+                    **source_metadata(cited),
                     "article_title": cited.article_title,
                     "snippet": _strip_meta(cited.body[:200].replace("\n", " "))[:120],
                 })
@@ -1266,6 +1323,7 @@ def find_references(source: str, article: str, limit: int = 20,
             outgoing.append({
                 "scope": "same_regulation",
                 "citation": f"{target_source} {cited.article}",
+                **source_metadata(cited),
                 "article_title": cited.article_title,
                 "snippet": _strip_meta(cited.body[:200].replace("\n", " "))[:120],
             })
@@ -1282,6 +1340,7 @@ def find_references(source: str, article: str, limit: int = 20,
                     incoming.append({
                         "scope": "same_regulation",
                         "citation": f"{a.source} {a.article}",
+                        **source_metadata(a),
                         "article_title": a.article_title,
                         "snippet": _around(a.body, m.start()),
                     })
@@ -1301,6 +1360,7 @@ def find_references(source: str, article: str, limit: int = 20,
                     incoming.append({
                         "scope": "cross_regulation",
                         "citation": f"{a.source} {a.article}",
+                        **source_metadata(a),
                         "article_title": a.article_title,
                         "snippet": _around(a.body, idx),
                     })
@@ -1311,6 +1371,7 @@ def find_references(source: str, article: str, limit: int = 20,
         "target": {
             "source": target.source,
             "article": target.article,
+            **source_metadata(target),
             "article_title": target.article_title,
             "citation": f"{target_source} {target_art}",
         },
@@ -1435,15 +1496,16 @@ def compliance_radar(source: Optional[str] = None) -> list[dict]:
         if not parent:
             # 모규정 추론 실패 — 조용히 스킵하지 않고 no_parent로 노출(점검 불가 투명화)
             out.append({
-                "source": src, "type": cat_of[src], "revision": rev_of[src],
+                "source": src, "type": cat_of[src], **source_metadata(by_source[src][0]),
                 "parent": None, "parent_revision": None, "status": "no_parent",
                 "note": "이름 규칙/제1조 인용에서 인덱스 내 모규정을 찾지 못함 — 점검 불가",
             })
             continue
         cd, pd = _revision_date(rev_of[src]), _revision_date(rev_of[parent])
         entry = {
-            "source": src, "type": cat_of[src], "revision": rev_of[src],
+            "source": src, "type": cat_of[src], **source_metadata(by_source[src][0]),
             "parent": parent, "parent_revision": rev_of[parent],
+            "parent_source": source_metadata(by_source[parent][0]),
         }
         if cd and pd and pd > cd:
             gap = (pd[0] - cd[0]) * 12 + (pd[1] - cd[1])
@@ -1510,10 +1572,19 @@ def find_questions(
         m = _QUESTION_REF_RE.search(q.get("explanation", ""))
         if m:
             arts = get_article(m.group(1).strip(), m.group(2))
-            if arts:
+            candidates = sorted({a["source"] for a in arts})
+            if len(candidates) > 1:
+                ref = {
+                    "citation": m.group(0), "article_title": None, "body_excerpt": None,
+                    "status": "ambiguous_source", "candidates": candidates,
+                }
+            elif arts:
                 ref = {
                     "citation": f"{arts[0]['source']} {m.group(2)}",
                     "article_title": arts[0]["article_title"],
+                    "revision": arts[0]["revision"],
+                    "page_url": arts[0]["page_url"],
+                    "collected_at": arts[0]["collected_at"],
                     "body_excerpt": _strip_meta(arts[0]["body"][:350].replace("\n", " "))[:200],
                 }
             else:
@@ -1557,6 +1628,7 @@ def list_attachments(
         out.append({
             "category": a.category,
             "source": a.source,
+            **source_metadata(a),
             "kind": a.kind,
             "label": a.label,
             "title": a.title,
@@ -1595,7 +1667,7 @@ def get_attachment(source: str, label: str) -> list[dict]:
             out.append({
                 "category": a.category,
                 "source": a.source,
-                "revision": a.revision,
+                **source_metadata(a),
                 "kind": a.kind,
                 "label": a.label,
                 "title": a.title,

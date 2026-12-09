@@ -45,7 +45,7 @@ KOICA 내부 규정 149종 — 인사·복무·보수·승진·평정·징계·�
 - verify_citation: 인용한 "○○규정 제○조"의 실재 여부 검증
 - find_references / compliance_radar / list_attachments / get_attachment
 
-외부 법령(국가공무원법·공공기관운영법 등)이 아니라 KOICA 사내 규정에 한합니다. 답변에는 조문 출처(citation)를 함께 제시하세요."""
+외부 법령(국가공무원법·공공기관운영법 등)이 아니라 KOICA 사내 규정에 한합니다. 답변에는 조문 출처(citation)를 제시하고, page_url이 있으면 ALIO 공시 원문을 연결하세요. collected_at은 해당 판본의 수집일입니다."""
 
 
 def register_tools(mcp: FastMCP, include_admin: bool = True,
@@ -162,7 +162,7 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
         """텍스트 안의 모든 '{규정명} 제N조' 인용을 인덱스로 교차검증.
 
         LLM이 지어낸 가짜 조문(환각)을 잡아낼 때 사용. 각 인용을
-        ok / not_found / unknown_source 셋 중 하나로 분류하고,
+        ok / content_mismatch / not_found / unknown_source로 분류하고,
         not_found인 경우 해당 규정의 실제 조문 범위를 함께 안내.
 
         한 번에 텍스트 20,000자·인용 200건까지 검증한다. 이를 넘으면 앞부분만
@@ -194,8 +194,9 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
                 claude.ai 등에서 인용망을 바로 시각화할 때 사용.
 
         Returns:
-            status가 ok / not_found / invalid_article 중 하나. 조문을 찾지 못해도
-            오류가 아니라 빈 그래프(outgoing·incoming 0건)로 반환합니다.
+            status가 ok / ambiguous_source / not_found / invalid_article 중 하나. 조문을 찾지 못하면
+            빈 그래프(outgoing·incoming 0건)로 반환합니다. 규정명이 여러 후보에 매칭되면
+            ambiguous_source와 candidates를 반환하므로 정확한 규정명으로 다시 호출하세요.
         """
         _usage.record("find_references")
         return ks.find_references(source, article, limit=limit, include_mermaid=include_mermaid)
@@ -241,7 +242,7 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
                 by_src[key] = {
                     "source": a.source,
                     "category": a.category,
-                    "revision": a.revision,
+                    **ks.source_metadata(a),
                     "article_count": 0,
                 }
             by_src[key]["article_count"] += 1
