@@ -2,6 +2,11 @@ name: ALIO 규정 자동 동기화
 
 # KOICA 현행 규정을 alio.go.kr에서 주기적으로 다시 받아 자동 검증한다.
 # 검증 통과 시 PR 생성 → squash 병합 → Fly 배포를 사람 개입 없이 수행한다.
+# 규정 지도의 내용검토는 읽은 조문·인용 조문이 그대로인 규정만 판본 표기를 옮긴다.
+# 인용 조문 본문이 바뀐 규정은 CLAUDE_CODE_OAUTH_TOKEN secret(Claude 구독 토큰)이 있으면
+# AI가 수정안을 만들어 검증을 통과할 때만 PR로 올리고(자동 병합하지 않음), 남은 대상은 이슈로 추적한다.
+# 토큰이 없으면 ANTHROPIC_API_KEY를 보조로 쓰고, 둘 다 없으면 AI 단계를 건너뛴다.
+# 재검토 대기는 규정 데이터 반영을 막지 않는다.
 
 on:
   schedule:
@@ -11,6 +16,7 @@ on:
 permissions:
   actions: write
   contents: write
+  issues: write
   pull-requests: write
 
 concurrency:
@@ -26,6 +32,9 @@ jobs:
       # 갱신은 Dependabot이 주간 PR로 제안한다 — .github/dependabot.yml 참고.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 내용검토 당시 원문을 git 기록에서 찾아 읽은 조문을 대조한다(refresh_snapshots.py).
+          fetch-depth: 0
 
       - name: Setup Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -60,6 +69,9 @@ jobs:
         run: python3 semantic_search.py download-model --model-dir "$KOICA_SEMANTIC_MODEL_DIR"
 
       - name: 동기화 안전장치 테스트
+        # 지난 동기화에서 남은 내용검토 재검토 대기는 경고로만 다룬다(이슈로 따로 추적).
+        env:
+          KOICA_MAP_STALE_REVIEWS: warn
         run: python3 -m unittest discover -s tests -v
 
       - name: Setup Fly CLI
@@ -127,6 +139,32 @@ jobs:
           unpause_semantic
           trap - EXIT
 
+      - name: 규정 지도 내용검토 대조
+        id: map_review
+        # 바뀐 규정 중 검토 때 읽은 조문과 인용 조문의 본문이 그대로인 것만 판본 표기를 갱신한다.
+        # 본문이 바뀐 규정은 고치지 않고 재검토 목록으로 남긴다. 이 단계가 실패해도
+        # 검토 기록만 되돌리고 규정 데이터 반영은 계속한다.
+        env:
+          KOICA_MAP_STALE_REVIEWS: warn
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          REPORT="$RUNNER_TEMP/map-review.md"
+          status=ok
+          if ! python3 regulation_map/refresh_snapshots.py --write --markdown "$REPORT" --json "$RUNNER_TEMP/map-review.json"; then
+            status=failed
+          elif ! python3 -m unittest discover -s tests -p 'test_regulation_map*.py'; then
+            status=failed
+          elif ! python3 regulation_map/build.py; then
+            status=failed
+          fi
+          if [ "$status" = failed ]; then
+            git checkout -- regulation_map/content_reviews.json
+            printf '## 규정 지도 내용검토 대조\n\n자동 대조 또는 지도 검증이 실패해 검토 기록을 바꾸지 않았습니다. 실행 기록: %s\n' "$RUN_URL" > "$REPORT"
+            echo "::warning title=규정 지도 내용검토::자동 대조 또는 지도 검증이 실패했습니다. 규정 데이터 반영은 계속합니다."
+          fi
+          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
       - name: 이전 청크 벡터 캐시 복원
         id: vectors
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -159,7 +197,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet -- data/extracted data/sources.json; then
+          if git diff --quiet -- data/extracted data/sources.json regulation_map/content_reviews.json; then
             echo "변경 없음 — 이미 최신 상태"
             exit 0
           fi
@@ -168,17 +206,24 @@ jobs:
           BRANCH="auto/alio-sync"
           COUNT=$(python3 -c "import json;print(json.load(open('data/sources.json')).get('count','?'))")
           git switch -C "$BRANCH"
-          git add data/extracted data/sources.json
+          git add data/extracted data/sources.json regulation_map/content_reviews.json
           git commit -m "chore(sync): ALIO 현행 규정 자동 동기화 (${COUNT}개, $(date -u +%Y-%m-%d))"
           git push -f origin "$BRANCH"
+          BODY="$RUNNER_TEMP/alio-pr.md"
+          {
+            echo "ALIO에서 감지된 KOICA 규정 변경분입니다. 규정 삭제·개정일 역행·수집 수량·변환 완전성·전체 인덱스 빌드 검증을 통과해 자동 병합합니다. (자동 생성)"
+            echo
+            cat "$RUNNER_TEMP/map-review.md"
+          } > "$BODY"
           PR_NUMBER="$(gh pr list --head "$BRANCH" --state open --json number -q '.[0].number')"
           if [ -z "$PR_NUMBER" ]; then
             PR_URL="$(gh pr create --base main --head "$BRANCH" \
               --title "chore(sync): ALIO 현행 규정 자동 동기화" \
-              --body "ALIO에서 감지된 KOICA 규정 변경분입니다. 규정 삭제·개정일 역행·수집 수량·변환 완전성·전체 인덱스 빌드 검증을 통과해 자동 병합합니다. (자동 생성)")"
+              --body-file "$BODY")"
             PR_NUMBER="${PR_URL##*/}"
             echo "PR #${PR_NUMBER} 생성 완료"
           else
+            gh pr edit "$PR_NUMBER" --body-file "$BODY"
             echo "기존 PR #${PR_NUMBER} 갱신 완료"
           fi
           gh pr merge "$PR_NUMBER" --squash --delete-branch
@@ -189,3 +234,125 @@ jobs:
           # 규정 지도(GitHub Pages)도 Fly 배포처럼 명시적으로 호출한다.
           gh workflow run regulation-map-pages.yml --ref main
           echo "규정 지도 Pages 배포 워크플로 호출 완료"
+
+      # 판단이 필요한 재검토는 AI(헤드리스 Claude Code, 구독 토큰)가 새 본문을 읽고 수정안을 만든다.
+      # 코드가 인용문·조문·해시를 검증하고 지도 테스트·빌드·번들을 통과해야만 PR을 연다. 테스트는
+      # 형식만 확인하므로 연결 판단은 사람이 PR에서 확인한 뒤 병합한다(자동 병합하지 않음).
+      # 토큰은 `claude setup-token`으로 발급하며 1년 뒤 만료된다. 인증이 거부되면 outcome=auth_failed로
+      # 이슈에 재발급 안내를 남긴다.
+      - name: 규정 지도 AI 재검토 PR
+        id: ai_review
+        if: steps.map_review.outputs.status == 'ok'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          KOICA_MAP_STALE_REVIEWS: warn
+        run: |
+          BRANCH="auto/map-ai-review"
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "CLAUDE_CODE_OAUTH_TOKEN secret이 없어 AI 재검토를 건너뜁니다. 재검토 대상은 이슈로 남깁니다."
+            exit 0
+          fi
+          PENDING="$(python3 -c 'import json, sys; print(len(json.load(open(sys.argv[1]))["review_needed"]))' "$RUNNER_TEMP/map-review.json")"
+          if [ "$PENDING" = 0 ]; then
+            exit 0
+          fi
+          EXISTING="$(gh pr list --base main --head "$BRANCH" --state open --json url --jq '.[0].url // empty')"
+          if [ -n "$EXISTING" ]; then
+            echo "기존 AI 재검토 PR이 사람 검토를 기다립니다: $EXISTING"
+            echo "pr_url=$EXISTING" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch --quiet origin main
+          git switch -C "$BRANCH" origin/main
+          npm install --global --no-fund --no-audit @anthropic-ai/claude-code@2.1.337
+          REPORT="$RUNNER_TEMP/ai-review.md"
+          set +e
+          python3 regulation_map/ai_review.py --markdown "$REPORT" --json "$RUNNER_TEMP/ai-review.json"
+          CODE=$?
+          set -e
+          if [ "$CODE" = 3 ]; then
+            echo "::error title=규정 지도 AI 재검토::Claude 인증이 거부되었습니다. 토큰 만료 또는 무효, \`claude setup-token\`으로 재발급한 뒤 CLAUDE_CODE_OAUTH_TOKEN secret을 바꿔 주세요."
+            echo "outcome=auth_failed" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$CODE" != 0 ] \
+            || ! python3 -m unittest discover -s tests -p 'test_regulation_map*.py' \
+            || ! python3 regulation_map/build.py \
+            || ! python3 regulation_map/bundle.py; then
+            git checkout -- regulation_map/content_reviews.json
+            echo "::warning title=규정 지도 AI 재검토::수정안이 검증을 통과하지 못해 PR을 열지 않았습니다. 재검토 대상은 이슈로 남깁니다."
+            echo "outcome=failed" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+          if git diff --quiet -- regulation_map/content_reviews.json; then
+            echo "outcome=unchanged" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git add regulation_map/content_reviews.json
+          git commit -m "chore(map): 개정 규정 내용검토 AI 재검토 ($(date -u +%Y-%m-%d))"
+          git push -f origin "$BRANCH"
+          { cat "$REPORT"; echo; echo "(자동 생성 · 자동 병합하지 않습니다)"; } > "$RUNNER_TEMP/ai-review-pr.md"
+          PR_URL="$(gh pr create --base main --head "$BRANCH" \
+            --title "chore(map): 개정 규정 내용검토 AI 재검토" \
+            --body-file "$RUNNER_TEMP/ai-review-pr.md")"
+          echo "AI 재검토 PR 생성: $PR_URL"
+          echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
+          echo "outcome=opened" >> "$GITHUB_OUTPUT"
+
+      # main에 반영된 상태 기준으로 재검토 대상을 이슈 하나에 모은다. 대상이 없으면 닫는다.
+      - name: 규정 지도 재검토 이슈 갱신
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ steps.map_review.outputs.status }}
+          AI_PR: ${{ steps.ai_review.outputs.pr_url }}
+          AI_OUTCOME: ${{ steps.ai_review.outputs.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="규정 지도 내용검토 - 원문 변경으로 재검토가 필요한 업무"
+          NUMBER="$(gh issue list --state open --limit 200 --json number,title \
+            --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")"
+          PENDING=unknown
+          if [ "$STATUS" = ok ]; then
+            PENDING="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["stale_duties"])' "$RUNNER_TEMP/map-review.json")"
+          fi
+          if [ "$PENDING" = 0 ]; then
+            if [ -n "$NUMBER" ]; then
+              gh issue close "$NUMBER" --comment "재검토가 필요한 업무가 남아 있지 않아 닫습니다. 확인한 실행: $RUN_URL"
+            fi
+            exit 0
+          fi
+          BODY="$RUNNER_TEMP/map-review-issue.md"
+          {
+            echo "ALIO 동기화로 규정 원문이 바뀌어 아래 업무의 내용검토 연결을 다시 확인해야 합니다. 지도는 해당 연결을 숨기고 '재검토 필요'로 표시합니다. 규정 데이터와 MCP 검색에는 새 원문이 이미 반영됩니다."
+            echo
+            cat "$RUNNER_TEMP/map-review.md"
+            echo
+            if [ -n "$AI_PR" ]; then
+              echo "AI가 만든 수정안: $AI_PR (자동 병합하지 않습니다. 원문과 대조해 확인한 뒤 병합해 주세요.)"
+              echo
+            elif [ "$AI_OUTCOME" = auth_failed ]; then
+              echo "AI 재검토를 하지 못했습니다: Claude 인증이 거부되었습니다(토큰 만료 또는 무효). 로컬에서 \`claude setup-token\`으로 토큰을 다시 발급해 저장소 secret \`CLAUDE_CODE_OAUTH_TOKEN\`을 바꿔 주세요."
+              echo
+            elif [ "$AI_OUTCOME" = failed ]; then
+              echo "AI 수정안이 검증을 통과하지 못해 PR을 열지 않았습니다. 실행 기록에서 이유를 확인할 수 있습니다."
+              echo
+            fi
+            echo "검토를 마치면 \`regulation_map/content_reviews.json\`을 고친 뒤 아래 명령으로 확인합니다. 다음 동기화에서 재검토 대상이 없으면 이 이슈는 자동으로 닫힙니다."
+            echo
+            echo '```bash'
+            echo 'python3 regulation_map/refresh_snapshots.py'
+            echo "python3 -m unittest discover -s tests -p 'test_regulation_map*.py'"
+            echo '```'
+            echo
+            echo "마지막 확인: $RUN_URL"
+          } > "$BODY"
+          if [ -n "$NUMBER" ]; then
+            gh issue edit "$NUMBER" --body-file "$BODY"
+          else
+            gh issue create --title "$TITLE" --body-file "$BODY"
+          fi

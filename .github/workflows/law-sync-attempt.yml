@@ -27,6 +27,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.repository.default_branch }}
+          # 내부 규정 내용검토 상태 보고가 검토 당시 원문을 git 기록에서 찾는다.
+          fetch-depth: 0
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.12'
@@ -54,12 +56,38 @@ jobs:
           else
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
+      # 외부 법령 쪽 검증은 그대로 엄격하게 본다. 내부 규정 원문 변경으로 생긴
+      # 내용검토 재검토 대기(stale)는 ALIO 동기화가 이슈로 추적하므로 여기서는 막지 않는다.
       - name: Validate proposed map
         if: steps.compare.outputs.retry == 'false' && steps.compare.outputs.changed == 'true'
+        env:
+          KOICA_MAP_STALE_REVIEWS: warn
         run: |
           python -m unittest discover -s tests -p 'test_regulation_map.py'
           python regulation_map/build.py
           python regulation_map/bundle.py
+      - name: Report internal regulation review status
+        if: steps.compare.outputs.retry == 'false'
+        continue-on-error: true
+        run: |
+          REPORT="$RUNNER_TEMP/internal-review.md"
+          if ! python regulation_map/refresh_snapshots.py --markdown "$REPORT" --json "$RUNNER_TEMP/internal-review.json" > /dev/null; then
+            echo "::warning title=내부 규정 내용검토::상태를 확인하지 못했습니다. 외부 법령 검토와는 별개입니다."
+            exit 0
+          fi
+          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+          stale="$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["stale_duties"])' "$RUNNER_TEMP/internal-review.json")"
+          if [ "$stale" != 0 ]; then
+            echo "::warning title=내부 규정 내용검토::원문 변경으로 재검토가 필요한 업무 ${stale}개. 외부 법령 검토와 별개이며 ALIO 동기화 이슈에서 추적합니다."
+            {
+              echo
+              echo "---"
+              echo
+              echo "> 참고: 아래는 내부 규정 내용검토 상태입니다. 외부 법령 검토와 별개이며 이 PR의 검증 조건이 아닙니다."
+              echo
+              cat "$REPORT"
+            } >> "$RUNNER_TEMP/law-review.md"
+          fi
       - name: Check existing proposal before replacement
         id: proposal
         if: steps.compare.outputs.retry == 'false'

@@ -12,6 +12,8 @@ on:
       - "regulation_map/**"
       - "tests/test_map_model.cjs"
       - "tests/test_regulation_map.py"
+      - "tests/test_regulation_map_refresh.py"
+      - "tests/test_regulation_map_ai_review.py"
       - "tests/test_regulation_documents.py"
       - ".github/workflows/regulation-map-pages.yml"
       - ".github/workflows/weekly-law-sync.yml"

@@ -202,8 +202,9 @@ def reflow(text: str) -> str:
     return "\n".join(paragraphs)
 
 
-def parse_md(path: Path, category: str) -> tuple[list[Article], list[Attachment]]:
-    text = _nfc(path.read_text(encoding="utf-8"))
+def parse_md(path: Path, category: str, text: Optional[str] = None) -> tuple[list[Article], list[Attachment]]:
+    # text를 주면 path의 현재 파일 대신 그 내용(예: git의 이전 판본)을 읽는다.
+    text = _nfc(path.read_text(encoding="utf-8") if text is None else text)
     lines = text.splitlines()
 
     source = _nfc(path.stem)
