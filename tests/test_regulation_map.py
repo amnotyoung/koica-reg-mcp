@@ -1,4 +1,5 @@
 """Regression coverage for provenance-sensitive regulation map extraction."""
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,10 @@ from regulation_map.reviews import apply_reviews, digest, load_delegation
 from regulation_map import delegation_annex
 from regulation_map.bundle import bundle
 from regulation_map.law_evidence import attach_law_evidence, cited_provisions
+
+
+# CI가 내부 규정 재검토 대기를 경고로만 다룰 때 설정한다(주간 외부 법령 검토·지도 배포·ALIO 동기화).
+STALE_REVIEWS_WARN = os.environ.get("KOICA_MAP_STALE_REVIEWS") == "warn"
 
 
 def article(source, body, number=1, title="목적"):
@@ -429,7 +434,7 @@ class ContentReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid authored priority"):
             self.apply()
 
-    def test_real_catalog_has_valid_evidence_and_no_automatic_fallback(self):
+    def real_catalog(self):
         catalog = json.loads((ROOT / "regulation_map/content_reviews.json").read_text())
         articles, texts = [], {}
         for p in ks.DATA_DIR.glob("*.md"):
@@ -442,11 +447,29 @@ class ContentReviewTests(unittest.TestCase):
         relations = build_relations(articles, texts)
         stats = apply_reviews(departments, articles, texts, catalog, relations,
                               load_delegation(catalog, ROOT / "regulation_map"))
-        self.assertEqual(stats["stale_duties"], 0)
+        return catalog, departments, stats
+
+    def test_real_catalog_has_valid_evidence_and_no_automatic_fallback(self):
+        # Holds even while an ALIO revision awaits re-review: stale links are hidden, never replaced.
+        catalog, departments, stats = self.real_catalog()
         self.assertEqual(stats["orphaned_reviews"], 0)
         self.assertEqual(stats["assessed_duties"], len(catalog["duty_reviews"]))
-        self.assertEqual(stats["reviewed_duties"], sum(bool(r["link_ids"]) for r in catalog["duty_reviews"]))
         self.assertEqual(stats["unreviewed_duties"], 0)
+        reviews = {(r["department"], r["duty_id"]): r for r in catalog["duty_reviews"]}
+        for department in departments:
+            for task in department["duties"]:
+                authored = [catalog["links"][key]["source"] for key in reviews[(department["id"], task["id"])]["link_ids"]]
+                self.assertLessEqual({link["source"] for link in task["links"]}, set(authored))
+                self.assertEqual(task["review"]["stale_links"], len(authored) - len(task["links"]))
+                if task["review"]["status"] != "stale":
+                    self.assertEqual(len(task["links"]), len(authored))
+
+    @unittest.skipIf(STALE_REVIEWS_WARN, "내부 규정 재검토 대기는 경고로 따로 표시합니다 (KOICA_MAP_STALE_REVIEWS=warn)")
+    def test_real_catalog_reviews_match_current_sources(self):
+        catalog, departments, stats = self.real_catalog()
+        self.assertEqual(stats["stale_duties"], 0,
+                         "원문이 바뀐 검토가 있습니다. python3 regulation_map/refresh_snapshots.py 로 확인하세요.")
+        self.assertEqual(stats["reviewed_duties"], sum(bool(r["link_ids"]) for r in catalog["duty_reviews"]))
         self.assertEqual(stats["reviewed_relations"], len(catalog["relation_reviews"]))
         d = next(d for d in departments if d["name"] == "동남아시아1팀")
         task = next(t for t in d["duties"] if t["title"] == "국별협력사업 기획 및 관리")

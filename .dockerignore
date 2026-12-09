@@ -52,5 +52,6 @@ AGENTS.md
 # 지도 코드와 지도 테스트는 regulation-map-pages.yml이 따로 검증·배포한다.
 regulation_map/
 tests/test_regulation_map.py
+tests/test_regulation_map_refresh.py
 tests/test_regulation_documents.py
 tests/test_map_model.cjs
