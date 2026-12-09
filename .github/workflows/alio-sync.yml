@@ -3,8 +3,9 @@ name: ALIO 규정 자동 동기화
 # KOICA 현행 규정을 alio.go.kr에서 주기적으로 다시 받아 자동 검증한다.
 # 검증 통과 시 PR 생성 → squash 병합 → Fly 배포를 사람 개입 없이 수행한다.
 # 규정 지도의 내용검토는 읽은 조문·인용 조문이 그대로인 규정만 판본 표기를 옮긴다.
-# 인용 조문 본문이 바뀐 규정은 ANTHROPIC_API_KEY secret이 있으면 AI가 수정안을 만들어
-# 검증을 통과할 때만 PR로 올리고(자동 병합하지 않음), 남은 대상은 이슈로 추적한다.
+# 인용 조문 본문이 바뀐 규정은 CLAUDE_CODE_OAUTH_TOKEN secret(Claude 구독 토큰)이 있으면
+# AI가 수정안을 만들어 검증을 통과할 때만 PR로 올리고(자동 병합하지 않음), 남은 대상은 이슈로 추적한다.
+# 토큰이 없으면 ANTHROPIC_API_KEY를 보조로 쓰고, 둘 다 없으면 AI 단계를 건너뛴다.
 # 재검토 대기는 규정 데이터 반영을 막지 않는다.
 
 on:
@@ -234,20 +235,23 @@ jobs:
           gh workflow run regulation-map-pages.yml --ref main
           echo "규정 지도 Pages 배포 워크플로 호출 완료"
 
-      # 판단이 필요한 재검토는 AI가 새 본문을 읽고 수정안을 만든다. 코드가 인용문·조문·해시를
-      # 검증하고 지도 테스트·빌드·번들을 통과해야만 PR을 연다. 테스트는 형식만 확인하므로
-      # 연결 판단은 사람이 PR에서 확인한 뒤 병합한다(자동 병합하지 않음).
+      # 판단이 필요한 재검토는 AI(헤드리스 Claude Code, 구독 토큰)가 새 본문을 읽고 수정안을 만든다.
+      # 코드가 인용문·조문·해시를 검증하고 지도 테스트·빌드·번들을 통과해야만 PR을 연다. 테스트는
+      # 형식만 확인하므로 연결 판단은 사람이 PR에서 확인한 뒤 병합한다(자동 병합하지 않음).
+      # 토큰은 `claude setup-token`으로 발급하며 1년 뒤 만료된다. 인증이 거부되면 outcome=auth_failed로
+      # 이슈에 재발급 안내를 남긴다.
       - name: 규정 지도 AI 재검토 PR
         id: ai_review
         if: steps.map_review.outputs.status == 'ok'
         env:
           GH_TOKEN: ${{ github.token }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           KOICA_MAP_STALE_REVIEWS: warn
         run: |
           BRANCH="auto/map-ai-review"
-          if [ -z "$ANTHROPIC_API_KEY" ]; then
-            echo "ANTHROPIC_API_KEY secret이 없어 AI 재검토를 건너뜁니다. 재검토 대상은 이슈로 남깁니다."
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "CLAUDE_CODE_OAUTH_TOKEN secret이 없어 AI 재검토를 건너뜁니다. 재검토 대상은 이슈로 남깁니다."
             exit 0
           fi
           PENDING="$(python3 -c 'import json, sys; print(len(json.load(open(sys.argv[1]))["review_needed"]))' "$RUNNER_TEMP/map-review.json")"
@@ -264,9 +268,18 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git fetch --quiet origin main
           git switch -C "$BRANCH" origin/main
-          python3 -m pip install --disable-pip-version-check anthropic==2.18.0
+          npm install --global --no-fund --no-audit @anthropic-ai/claude-code@2.1.337
           REPORT="$RUNNER_TEMP/ai-review.md"
-          if ! python3 regulation_map/ai_review.py --markdown "$REPORT" --json "$RUNNER_TEMP/ai-review.json" \
+          set +e
+          python3 regulation_map/ai_review.py --markdown "$REPORT" --json "$RUNNER_TEMP/ai-review.json"
+          CODE=$?
+          set -e
+          if [ "$CODE" = 3 ]; then
+            echo "::error title=규정 지도 AI 재검토::Claude 인증이 거부되었습니다. 토큰 만료 또는 무효, \`claude setup-token\`으로 재발급한 뒤 CLAUDE_CODE_OAUTH_TOKEN secret을 바꿔 주세요."
+            echo "outcome=auth_failed" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$CODE" != 0 ] \
             || ! python3 -m unittest discover -s tests -p 'test_regulation_map*.py' \
             || ! python3 regulation_map/build.py \
             || ! python3 regulation_map/bundle.py; then
@@ -321,6 +334,9 @@ jobs:
             echo
             if [ -n "$AI_PR" ]; then
               echo "AI가 만든 수정안: $AI_PR (자동 병합하지 않습니다. 원문과 대조해 확인한 뒤 병합해 주세요.)"
+              echo
+            elif [ "$AI_OUTCOME" = auth_failed ]; then
+              echo "AI 재검토를 하지 못했습니다: Claude 인증이 거부되었습니다(토큰 만료 또는 무효). 로컬에서 \`claude setup-token\`으로 토큰을 다시 발급해 저장소 secret \`CLAUDE_CODE_OAUTH_TOKEN\`을 바꿔 주세요."
               echo
             elif [ "$AI_OUTCOME" = failed ]; then
               echo "AI 수정안이 검증을 통과하지 못해 PR을 열지 않았습니다. 실행 기록에서 이유를 확인할 수 있습니다."

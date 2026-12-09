@@ -10,7 +10,8 @@ import json
 import unittest
 
 import koica_search as ks
-from regulation_map.ai_review import ReviewRejected, apply_proposal, ask_claude, eligible_sources
+from regulation_map.ai_review import (
+    AuthFailed, ReviewRejected, apply_proposal, ask_claude, claude_command, claude_env, eligible_sources)
 from regulation_map.build import ORG
 from regulation_map.refresh_snapshots import read_source, refresh
 from regulation_map.reviews import apply_reviews, digest
@@ -186,16 +187,39 @@ class AiReviewTests(unittest.TestCase):
         self.assertEqual(updated["relation_reviews"], [])
         self.assertEqual(changes[0]["decision"], "remove")
 
-    def test_refusal_or_truncated_response_is_not_applied(self):
-        def client(stop_reason, text):
-            message = SimpleNamespace(stop_reason=stop_reason, model="claude-opus-5-5",
-                                      content=[SimpleNamespace(type="text", text=text)])
-            return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=lambda **_: message)))
-        answer, model = ask_claude(client("end_turn", json.dumps(MANUAL_ANSWER, ensure_ascii=False)), "prompt")
-        self.assertEqual((answer, model), (MANUAL_ANSWER, "claude-opus-5-5"))
-        for stop in ("refusal", "max_tokens"):
-            with self.assertRaisesRegex(ReviewRejected, stop):
-                ask_claude(client(stop, ""), "prompt")
+    def test_structured_answer_is_returned_and_refusal_is_not_applied(self):
+        def run(stdout, code=0, stderr=""):
+            return lambda command, **_: SimpleNamespace(stdout=stdout, stderr=stderr, returncode=code)
+        ok = {"type": "result", "is_error": False, "structured_output": MANUAL_ANSWER,
+              "modelUsage": {"claude-opus-5-5": {}}}
+        self.assertEqual(ask_claude("prompt", run(json.dumps(ok, ensure_ascii=False))),
+                         (MANUAL_ANSWER, "claude-opus-5-5"))
+        refused = {"type": "result", "is_error": False, "result": "죄송합니다."}
+        with self.assertRaisesRegex(ReviewRejected, "거절 또는 미완료"):
+            ask_claude("prompt", run(json.dumps(refused, ensure_ascii=False)))
+        broken = {"type": "result", "is_error": True, "api_error_status": 529, "result": "Overloaded"}
+        with self.assertRaisesRegex(ReviewRejected, "실행이 실패"):
+            ask_claude("prompt", run(json.dumps(broken), code=1))
+        with self.assertRaisesRegex(ReviewRejected, "출력을 읽지 못했"):
+            ask_claude("prompt", run("", code=1, stderr="Segmentation fault"))
+
+    def test_rejected_credential_is_reported_as_token_renewal(self):
+        expired = {"type": "result", "is_error": True, "api_error_status": 401,
+                   "api_error_type": "authentication_error",
+                   "result": "Failed to authenticate. API Error: 401 OAuth access token is invalid."}
+        for stdout, stderr in ((json.dumps(expired), ""), ("", "Not logged in · Please run /login")):
+            with self.assertRaisesRegex(AuthFailed, "claude setup-token"):
+                ask_claude("prompt", lambda command, **_: SimpleNamespace(
+                    stdout=stdout, stderr=stderr, returncode=1))
+
+    def test_subscription_token_is_the_default_credential(self):
+        env = claude_env({"CLAUDE_CODE_OAUTH_TOKEN": "oat", "ANTHROPIC_API_KEY": "key", "PATH": "/bin"})
+        self.assertEqual(env, {"CLAUDE_CODE_OAUTH_TOKEN": "oat", "PATH": "/bin"})
+        self.assertEqual(claude_env({"ANTHROPIC_API_KEY": "key"}), {"ANTHROPIC_API_KEY": "key"})
+        command = claude_command()
+        self.assertNotIn("--bare", command)  # bare 모드는 구독 토큰을 읽지 않는다
+        self.assertEqual(command[command.index("--tools") + 1], "")
+        self.assertEqual(json.loads(command[command.index("--json-schema") + 1])["required"], ["links"])
 
 
 if __name__ == "__main__":

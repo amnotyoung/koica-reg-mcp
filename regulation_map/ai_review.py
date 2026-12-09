@@ -14,15 +14,23 @@ Claude의 답은 형식이 정해진 수정안(연결 유지·제거·사람 판
 '사람 판단 필요'가 있으면 그 규정은 고치지 않고 재검토 목록에 남깁니다. 검토자 표기
 ("AI 내용검토 · 기관 검토 전")는 바꾸지 않습니다.
 
-    ANTHROPIC_API_KEY=... python3 regulation_map/ai_review.py --markdown out.md --json out.json
+Claude 호출은 헤드리스 Claude Code(`claude -p`, 구조화된 출력)로 하며, 인증은 Claude 구독 토큰
+`CLAUDE_CODE_OAUTH_TOKEN`(`claude setup-token`으로 발급, 유효기간 1년)이 기본입니다. 토큰이 없을 때만
+ANTHROPIC_API_KEY를 씁니다. 인증이 거부되면 종료 코드 3으로 끝나고 남은 규정은 호출하지 않습니다.
+
+    CLAUDE_CODE_OAUTH_TOKEN=... python3 regulation_map/ai_review.py --markdown out.md --json out.json
 """
 from __future__ import annotations
 
 import argparse
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
+import re
+import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -222,25 +230,52 @@ def apply_proposal(catalog, source, now, proposal, tasks):
     return catalog, changes
 
 
-def ask_claude(client, prompt):
-    """One structured request; anything but a finished answer is a rejection."""
-    response = client.beta.messages.create(
-        model=MODEL,
-        max_tokens=16000,
-        # 안전 분류기가 거절하면 Anthropic이 권장하는 모델로 서버에서 다시 시도한다.
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-        output_config={"effort": "high", "format": {"type": "json_schema", "schema": SCHEMA}},
-        system=SYSTEM,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    if response.stop_reason != "end_turn":
-        raise ReviewRejected(f"응답이 완료되지 않았습니다(stop_reason={response.stop_reason}).")
-    text = next((b.text for b in response.content if b.type == "text"), "")
+class AuthFailed(RuntimeError):
+    """The Claude credential was rejected; no later source can succeed either."""
+
+
+AUTH_HELP = "토큰 만료 또는 무효, `claude setup-token`으로 재발급 필요"
+
+
+def claude_env(environ=None):
+    """구독 토큰이 기본이다. `claude -p`는 ANTHROPIC_API_KEY가 있으면 그것을 먼저 쓰므로, 토큰이 있으면 키를 뺀다."""
+    env = dict(os.environ if environ is None else environ)
+    if env.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        env.pop("ANTHROPIC_API_KEY", None)
+    return env
+
+
+def claude_command():
+    # 도구·MCP를 모두 끄고 판단만 받는다. --bare는 CLAUDE_CODE_OAUTH_TOKEN을 읽지 않으므로 쓰지 않는다.
+    return [os.environ.get("CLAUDE_CLI", "claude"), "-p",
+            "--output-format", "json", "--json-schema", json.dumps(SCHEMA, ensure_ascii=False),
+            "--system-prompt", SYSTEM, "--model", MODEL, "--effort", "high",
+            "--tools", "", "--strict-mcp-config", "--no-session-persistence"]
+
+
+def ask_claude(prompt, run=subprocess.run):
+    """One headless Claude Code run with structured output; anything but a validated answer is a rejection."""
+    with tempfile.TemporaryDirectory() as cwd:  # 저장소의 CLAUDE.md·AGENTS.md를 읽지 않게 빈 폴더에서 실행
+        done = run(claude_command(), input=prompt, capture_output=True, text=True,
+                   env=claude_env(), cwd=cwd, timeout=1800)
     try:
-        return json.loads(text), response.model
-    except json.JSONDecodeError as error:
-        raise ReviewRejected("응답 JSON을 읽지 못했습니다.") from error
+        output = json.loads(done.stdout)
+    except (json.JSONDecodeError, TypeError):
+        detail = (done.stderr or done.stdout or "").strip()[:300]
+        if re.search(r"authenticat|not logged in|/login|oauth|401", detail, re.I):
+            raise AuthFailed(f"{AUTH_HELP} ({detail})") from None
+        raise ReviewRejected(f"Claude Code 출력을 읽지 못했습니다(exit {done.returncode}): {detail}") from None
+    if output.get("is_error"):
+        detail = str(output.get("result", ""))[:300]
+        if output.get("api_error_status") in (401, 403) or output.get("api_error_type") in (
+                "authentication_error", "permission_error"):
+            raise AuthFailed(f"{AUTH_HELP} ({detail})")
+        raise ReviewRejected(f"Claude Code 실행이 실패했습니다: {detail}")
+    if not isinstance(output.get("structured_output"), dict):
+        # 거절하거나 형식에 맞는 답을 끝내지 못하면 structured_output이 없다.
+        raise ReviewRejected("형식에 맞는 답을 받지 못했습니다(거절 또는 미완료).")
+    model = next(iter(output.get("modelUsage") or {}), MODEL)
+    return output["structured_output"], model
 
 
 def markdown(applied, failed, skipped, model):
@@ -282,20 +317,24 @@ def main(argv=None):
     chosen, skipped = eligible_sources(catalog, report, current, baselines)
 
     applied, failed, model = [], {}, MODEL
-    if chosen:
-        import anthropic  # only this step needs the SDK
-        client = anthropic.Anthropic()
-        for name in chosen:
-            prompt = build_prompt(catalog, name, current[name], baselines[name], tasks)
-            try:
-                proposal, model = ask_claude(client, prompt)
-                updated, changes = apply_proposal(catalog, name, current[name], proposal, tasks)
-            except ReviewRejected as error:
-                failed[name] = str(error)
-                continue
-            applied.append({"source": name, "from_revision": catalog["source_snapshots"][name]["revision"],
-                            "to_revision": current[name].revision, "changes": changes})
-            catalog = updated
+    for name in chosen:
+        prompt = build_prompt(catalog, name, current[name], baselines[name], tasks)
+        try:
+            proposal, model = ask_claude(prompt)
+            updated, changes = apply_proposal(catalog, name, current[name], proposal, tasks)
+        except AuthFailed as error:
+            # 인증 실패는 다른 실패와 구분해 알리고, 이미 만든 수정안도 쓰지 않는다.
+            print(f"::error title=규정 지도 AI 재검토 인증 실패::{error}", file=sys.stderr)
+            if args.json:
+                args.json.write_text(json.dumps({"auth_failed": str(error)}, ensure_ascii=False, indent=2) + "\n",
+                                     encoding="utf-8")
+            return 3
+        except ReviewRejected as error:
+            failed[name] = str(error)
+            continue
+        applied.append({"source": name, "from_revision": catalog["source_snapshots"][name]["revision"],
+                        "to_revision": current[name].revision, "changes": changes})
+        catalog = updated
 
     result = {"applied": [a["source"] for a in applied], "failed": failed, "skipped": skipped}
     if applied:
