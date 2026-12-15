@@ -43,12 +43,16 @@ _ATTACHMENT_HEAD_RE = re.compile(
 HEADER_RE = re.compile(r"^# (.+?)(?:\s*\(([^()]*(?:개정|제정|호)[^()]*)\))?\s*$")
 # Format A (마크다운 정형): "## 제N장 …", "### 제N조(제목)" 또는 "## 제N조(제목)"
 CHAPTER_MD_RE = re.compile(r"^## (제\d+(?:편|장|절).+?)\s*$")
-# 조문 헤더 — 닫는 괄호 뒤에 본문이 같은 줄에 붙어도 인식(group5=인라인 본문).
+# 세 조문 패턴의 캡처 순서는 조 번호, 가지번호, 제목, 같은 줄의 본문이다.
 # kordoc 추출본은 "### 제9조(조직) ① 협력단의…"처럼 본문을 헤더에 붙이는 경우가 많다.
-ARTICLE_MD_RE = re.compile(r"^#{2,3} (제(\d+)조(?:의(\d+))?)\s*\((.+?)\)\s*(.*)$")
+ARTICLE_MD_RE = re.compile(r"^#{2,3} 제(\d+)조(?:의(\d+))?\s*\((.+?)\)\s*(.*)$")
 # Format B (PDF 평문): "      제1장 총칙", "제1조(목적) 본문…"
 CHAPTER_PLAIN_RE = re.compile(r"^\s*(제\d+(?:편|장|절))\s+(\S.{0,40})\s*$")
 ARTICLE_PLAIN_RE = re.compile(r"^\s*제(\d+)조(?:의(\d+))?\s*\(([^)]+)\)\s*(.*)$")
+# kordoc의 굵은 제목도 평문과 같은 그룹으로 읽는다. "**제2조(정의)**에" 같은 인용은 제외한다.
+ARTICLE_BOLD_RE = re.compile(
+    r"^ {0,2}\*\*제(\d+)조(?:의(\d+))?\s*\(([^*]+?)\)\*\*(?=\s|[①-⑳]|$)\s*(.*)$"
+)
 # 부칙(附則) 경계 마커 — 이 라인 이후의 조문은 부칙 조문(본칙 제N조와 번호 충돌).
 # 예: "부칙 <1991.04.24.>", "부 칙 <2016.07.19.>", "**부칙 <…>**"
 SUPPL_MARK_RE = re.compile(r"^\**\s*부\s*칙(?:\s*<|\s*\**\s*$|\s)")
@@ -322,17 +326,20 @@ def parse_md(path: Path, category: str, text: Optional[str] = None) -> tuple[lis
             in_supplementary = True
             continue
 
-        # 별표·별지 라인 — 어디서든 등장 가능 (조문 진행 중에도)
+        # 조문 첫 줄의 [별표 2] 등은 본문 속 참조이므로 별표·별지 분리보다 먼저 읽는다.
+        m_art = ARTICLE_MD_RE.match(line) or ARTICLE_BOLD_RE.match(line) or ARTICLE_PLAIN_RE.match(line)
+        if m_art and (not line.startswith(" ") or len(line) - len(line.lstrip()) <= 2):
+            # 들여쓰기 3칸 이상은 본문 안 인용으로 보고 무시
+            no, sub, title, rest = m_art.groups()
+            open_article(int(no), int(sub or 0), title, rest)
+            continue
+
+        # 별표·별지 라인 — 조문 진행 중에도 등장 가능
         if "[별표" in line or "[별지" in line:
             if absorb_attachment_line(line):
                 continue
-        # Format A: 마크다운 ## / ### (조문은 ##·### 모두 허용)
+        # Format A: 마크다운 장 제목 및 기타 헤더
         if line.startswith("##"):
-            m_art = ARTICLE_MD_RE.match(line)
-            if m_art:
-                open_article(int(m_art.group(2)), int(m_art.group(3) or 0),
-                             m_art.group(4), m_art.group(5) or "")
-                continue
             if line.startswith("## "):
                 flush()
                 m_ch = CHAPTER_MD_RE.match(line)
@@ -346,16 +353,6 @@ def parse_md(path: Path, category: str, text: Optional[str] = None) -> tuple[lis
         m_ch = CHAPTER_PLAIN_RE.match(line)
         if m_ch and len(stripped) <= 30 and not stripped.endswith(("다.", "한다.", "있다.", "없다.")):
             chapter = f"{m_ch.group(1)} {m_ch.group(2).strip()}"
-            continue
-        m_art = ARTICLE_PLAIN_RE.match(line)
-        if m_art and (not line.startswith(" ") or len(line) - len(line.lstrip()) <= 2):
-            # 들여쓰기 3칸 이상은 본문 안 인용으로 보고 무시
-            open_article(
-                int(m_art.group(1)),
-                int(m_art.group(2) or 0),
-                m_art.group(3),
-                m_art.group(4),
-            )
             continue
         if in_attachment is not None:
             att_body_lines.append(line.strip())
