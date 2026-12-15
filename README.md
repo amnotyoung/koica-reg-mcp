@@ -198,6 +198,10 @@ codex mcp list
 | `get_attachment` | `source, label` | 별표·별지 본문 전체 (예: `"별표 1"`, `"[별지 제3호 서식]"`) |
 | `list_sources` | `category?` | 인덱싱된 규정 목록과 조문 수 |
 
+규정을 특정한 결과에는 `revision`(개정판), `page_url`(ALIO에서 원문을 열 수 있는 개별 공시 페이지), `collected_at`(그 판본을 수집한 날짜)이 들어갑니다. 수집 기록에 해당 규정명과 개정일이 일치하는 값이 없으면 링크와 수집일은 `null`입니다.
+
+`verify_citation`은 “인사규정 제1조 및 제2조”처럼 이어진 인용에서 규정명을 공유합니다. 새로 명시한 규정명을 확인할 수 없으면 `unknown_source`를 반환합니다. `find_references`에 “인사”처럼 여러 규정에 해당하는 이름을 주면 `ambiguous_source`와 규정명 목록(`candidates`)을 반환합니다. 원하는 규정명을 골라 같은 조문 번호로 다시 조회하세요.
+
 > `category`는 규정 유형(규정/시행세칙/지침/기준/정관) 필터입니다. 대부분은 `source`(규정명)나 본문 검색이 더 정확합니다.
 > 의미 모델이나 의미 인덱스를 열 수 없으면 `hybrid` 검색은 요청을 실패시키지 않고 기존 키워드 검색으로 자동 전환하며, 결과의 `search_mode`가 `keyword_fallback`으로 표시됩니다.
 > `verify_citation`은 한 번에 텍스트 20,000자·인용 200건까지 검증합니다. 이를 넘으면 앞부분만 검증하고 마지막에 `status`가 `truncated`인 항목으로 미검증 건수를 알려 주니, 긴 문서는 나눠서 요청하세요.
