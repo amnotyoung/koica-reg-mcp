@@ -5,6 +5,16 @@
  "count": 149,
  "sources": [
   {
+   "name": "보수규정",
+   "type": "규정",
+   "file": "규정_보수규정.md",
+   "revision": "2026.12.10",
+   "file_no": "245980",
+   "origin": "alio",
+   "collected_at": "2026-12-21",
+   "page_url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0146&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=5460&reportGbn=Y&bid_type=K1200"
+  },
+  {
    "name": "해외사무소 현지직원 운용에 관한 지침",
    "type": "지침",
    "file": "지침_해외사무소 현지직원 운용에 관한 지침.md",
@@ -373,16 +383,6 @@
    "origin": "alio",
    "collected_at": "2026-10-27",
    "page_url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0146&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=39572&reportGbn=Y&bid_type=K1100"
-  },
-  {
-   "name": "보수규정",
-   "type": "규정",
-   "file": "규정_보수규정.md",
-   "revision": "2026.03.20",
-   "file_no": "232867",
-   "origin": "alio",
-   "collected_at": "2026-10-27",
-   "page_url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0146&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=5460&reportGbn=Y&bid_type=K1200"
   },
   {
    "name": "계약·분쟁심의위원회 운영지침",
