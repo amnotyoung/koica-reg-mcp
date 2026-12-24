@@ -413,6 +413,17 @@ class SemanticArtifactTests(unittest.TestCase):
             semantic_search.expand_query("규정을 위반하면 벌금을 내나"),
             "규정을 위반하면 벌금을 내나",
         )
+        self.assertEqual(
+            semantic_search.query_aliases("해외 출장 비행기 값 지급 기준"),
+            ["국외여비 항공임"],
+        )
+        self.assertEqual(
+            semantic_search.query_aliases("청렴옴부즈만이 심의에서 빠져야 하는 경우는?"),
+            ["제척 회피 기피"],
+        )
+        for unrelated in ("국내 출장 항공임", "해외사무소 출장", "심의위원회 구성",
+                          "공무항공마일리지 항공권 구매"):
+            self.assertEqual(semantic_search.query_aliases(unrelated), [])
 
     def test_character_chunks_overlap_and_include_the_tail(self):
         text = "0123456789XYZ"
