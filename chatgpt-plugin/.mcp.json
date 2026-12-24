@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "koica-reg": {
+      "url": "https://koica-reg-mcp.fly.dev/mcp",
+      "extensions": {"com.openai": {"auth": {"type": "none"}}}
+    }
+  }
+}

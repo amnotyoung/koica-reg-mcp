@@ -132,6 +132,18 @@ _QUERY_ALIAS_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
         ),
         "수의계약 조건",
     ),
+    # 규정은 "항공임"으로만 적는다. 국외 출장임이 드러날 때만 국외여비로 좁힌다.
+    (
+        re.compile(
+            r"(?=.*(?:해외|국외))(?=.*출장)"
+            r"(?=.*(?:비행기|항공권|항공료|항공운임|항공임))"
+        ),
+        "국외여비 항공임",
+    ),
+    (
+        re.compile(r"(?:심의|심사|의결|위원).{0,12}(?:빠져야|빠지|제외돼|제외되)"),
+        "제척 회피 기피",
+    ),
 )
 
 
@@ -170,19 +182,23 @@ def runtime_paused(now: float | None = None) -> bool:
     return (time.time() if now is None else now) - modified_at <= max_age
 
 
-def expand_query(query: str) -> str:
-    """Append narrow KOICA-domain aliases for colloquial Korean expressions."""
+def query_aliases(query: str) -> list[str]:
+    """Share ordered domain terms between dense retrieval and hybrid reranking."""
 
     additions: list[str] = []
     for pattern, terms in _QUERY_ALIAS_RULES:
         if pattern.search(query):
             additions.append(terms)
+    return list(dict.fromkeys(additions))
+
+
+def expand_query(query: str) -> str:
+    additions = query_aliases(query)
     if not additions:
         return query
     # A single query can activate complementary rules (for example late delivery,
     # no fault, and a penalty).  Preserve rule order while removing repeats.
-    unique = list(dict.fromkeys(additions))
-    return f"{query}\n관련 규정 용어: {' '.join(unique)}"
+    return f"{query}\n관련 규정 용어: {' '.join(additions)}"
 
 
 def default_model_dir() -> Path:

@@ -313,7 +313,8 @@ def official_source(entry, list_url):
     }
 
 
-def build():
+def assemble():
+    """Assemble validated map data without writing the browser bundle."""
     articles = []
     paths = []
     for path in sorted(ks.DATA_DIR.glob("*.md")):
@@ -357,6 +358,12 @@ def build():
                      "limits": "참조 추출은 완전하지 않습니다. 다른 규정에서 정의한 약칭·간접인용·별표 안의 참조는 포함하지 않습니다. 업무 연결은 근거 조문을 읽고 작성한 AI 내용검토이며 기관의 공식 적용 판정이 아닙니다. 미검토 업무를 자동으로 연결하지 않습니다."},
             "departments": departments, "regulations": list(sources.values()), "relations": relations,
             "law_map": attach_law_evidence(law_map, sources, excerpts)}
+    return data
+
+
+def build():
+    data = assemble()
+    departments, sources, relations = data["departments"], data["regulations"], data["relations"]
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     (OUT / "data.js").write_text("window.REGULATION_MAP = " + payload + ";\n", encoding="utf-8")
     print(f"규정 지도 생성: {len(departments)}개 부서 / {sum(len(d['duties']) for d in departments)}개 업무 / {len(sources)}종 규정 / {len(relations)}개 참조 관계")
