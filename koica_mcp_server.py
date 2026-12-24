@@ -172,6 +172,9 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
         LLM이 지어낸 가짜 조문(환각)을 잡아낼 때 사용. 각 인용을
         ok / content_mismatch / not_found / unknown_source로 분류하고,
         not_found인 경우 해당 규정의 실제 조문 범위를 함께 안내.
+        verification_scope는 규정명(source), 조문 존재(article), 제목 대조 포함
+        (article_and_title) 중 하나다. ok여도 claim_verified는 null이며,
+        인용 문장의 주장이나 실제 적용 여부는 조문 본문을 읽고 따로 판단한다.
 
         한 번에 텍스트 20,000자·인용 200건까지 검증한다. 이를 넘으면 앞부분만
         검증하고 마지막에 status="truncated" 항목으로 미검증 건수를 알리므로,

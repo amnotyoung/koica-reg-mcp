@@ -1271,7 +1271,7 @@ def verify_citation(text: str) -> list[dict]:
         # 부칙을 명시한 인용은 부칙에서만 찾는다.
         main = [a for a in cand if not a.is_supplementary]
         suppl = [a for a in cand if a.is_supplementary]
-        ordered = suppl if prefer_suppl else (main + suppl)
+        ordered = suppl if prefer_suppl else main
         hit = ordered[0] if ordered else None
         source_label = f"{matched_src} 부칙" if prefer_suppl else matched_src
         if hit:
@@ -1307,6 +1307,15 @@ def verify_citation(text: str) -> list[dict]:
                 "status": "not_found",
                 "message": f"{source_label}에 {art} 없음 (규정 전체 범위: {article_range(matched_src)})",
             })
+
+    for result in results:
+        if result["status"] == "unknown_source":
+            scope = "source"
+        elif result.get("title_verified") or result["status"] == "content_mismatch":
+            scope = "article_and_title"
+        else:
+            scope = "article"
+        result.update(verification_scope=scope, claim_verified=None)
 
     if truncated_text or skipped:
         notes = []

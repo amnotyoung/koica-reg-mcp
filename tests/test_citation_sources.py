@@ -68,3 +68,14 @@ class CitationSourceTests(unittest.TestCase):
         self.assertIsNone(rows[1]["collected_at"])
         self.articles[0].revision = "2025.01.01 개정"
         self.assertIsNone(ks.get_article("인사규정", "1")[0]["page_url"])
+
+    def test_claim_is_unchecked_even_when_article_is_real(self):
+        rows = ks.verify_citation("인사규정 제1조에 따라 매달 100일을 쉰다. 인사규정 제2조(목적)")
+        self.assertEqual([r["verification_scope"] for r in rows], ["article", "article_and_title"])
+        for row in rows:
+            self.assertEqual(row["status"], "ok")
+            self.assertIsNone(row["claim_verified"])
+
+    def test_main_citation_cannot_be_verified_by_supplement_only(self):
+        self.articles[0].is_supplementary = True
+        self.assertEqual(ks.verify_citation("인사규정 제1조")[0]["status"], "not_found")

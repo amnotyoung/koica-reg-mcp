@@ -169,7 +169,7 @@ codex mcp list
   → search_regulation + get_article 자동 호출, 인사규정 제19조 본문 반환
 
 "이 보고서에 인용된 조문들이 실재하는지 검증해줘"
-  → verify_citation, 각 인용을 ok/not_found/unknown_source로 분류
+  → verify_citation, 각 인용을 ok/content_mismatch/not_found/unknown_source로 분류
 
 "직제규정 제9조를 인용한 다른 규정 다 찾아줘"
   → find_references, incoming 그래프 반환 (include_mermaid로 시각화도)
@@ -217,6 +217,8 @@ codex mcp list
 | `find_questions` | `query?, question_id?` | 시험문제 데이터 + 근거 조문 자동 매핑 |
 
 ---
+
+인용 검증의 `verification_scope`는 규정명(`source`), 조문 존재(`article`), 제목까지 대조(`article_and_title`) 중 어디까지 검사했는지 표시합니다. `ok`여도 `claim_verified`는 `null`입니다. 주장이 실제 조문과 일치하는지는 원문을 대조하세요. 부칙을 확인할 때는 “인사규정 부칙 제1조”처럼 명시하세요.
 
 ## 업무분장으로 조문 찾기
 
