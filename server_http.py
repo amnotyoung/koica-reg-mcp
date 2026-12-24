@@ -21,6 +21,8 @@ import os
 
 from mcp.server.fastmcp import FastMCP
 
+from starlette.responses import PlainTextResponse
+
 from koica_mcp_server import register_tools, SERVER_INSTRUCTIONS
 from usage_metrics import start_metrics_server
 
@@ -42,6 +44,15 @@ mcp = FastMCP(
 
 # 읽기 전용 도구만 등록. 관리 도구(update/sync)와 find_questions(출처 불명 데이터) 제외.
 register_tools(mcp, include_admin=False, include_questions=False)
+
+
+@mcp.custom_route("/.well-known/openai-apps-challenge", methods=["GET"])
+async def openai_challenge(request):
+    """OpenAI 대시보드에서 발급받은 공개 도메인 확인 문자열만 제공한다."""
+    token = os.environ.get("OPENAI_APPS_CHALLENGE", "").strip()
+    if not token:
+        return PlainTextResponse("", status_code=404)
+    return PlainTextResponse(token)
 
 
 if __name__ == "__main__":
