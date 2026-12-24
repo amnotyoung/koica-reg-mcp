@@ -4,15 +4,13 @@
 
 ## 공개 전 확인
 
-1. [개발자 인증](https://platform.openai.com/settings/organization/general)을 완료하고 제출 조직과 프로젝트를 선택한다. 표시명 KOICA 공개규정 검색(비공식)과 개발자명 amnotyoung은 임시 값이다. 인증한 게시자와 소개 페이지의 운영 주체가 일치하도록 확인한다.
-2. [개인정보 처리방침](PRIVACY.md)에 Fly.io 및 서버 로그의 실제 보존 기간, 처리 항목, 비공개 문의처를 반영한다. [이용조건](TERMS.md)과 공개 데이터 재사용 범위를 검토한다. 두 문서의 초안 표시를 정리한 다음 공개하고 ZIP에 기재한 네 주소를 로그아웃 상태에서 확인한다.
+1. [제출 화면](https://platform.openai.com/plugins)에서 대상 조직과 프로젝트, 게시자 표기를 확인한다. 업로드 창에 신원 선택란이 없으면 초안의 표시 이름과 인증 정보를 확인한다.
+2. [개인정보 처리방침](PRIVACY.md)과 [이용조건](TERMS.md)의 공개 범위, 문의처와 보관 기간을 검토한다. ZIP에는 정책 문서의 공개 주소가 들어가므로 서버 배포 후 네 주소가 로그아웃 상태에서 열리는지 확인한다.
 3. 서버 변경을 배포한다. 이 저장소는 main 머지 시 자동 배포된다. 다른 작업이 섞이지 않도록 변경 파일을 확인한다.
 4. 아래 명령으로 저장소 루트에서 새 ZIP을 만든다. ZIP에는 서버 코드, 규정 원문, 인증 정보가 필요 없다.
 
 ```sh
-mkdir -p outputs
-(cd chatgpt-plugin && zip -q ../outputs/koica-public-reg-search-0.1.1.zip .codex-plugin/plugin.json .mcp.json assets/book.svg)
-unzip -t outputs/koica-public-reg-search-0.1.1.zip
+python3 chatgpt-plugin/package_zip.py
 ```
 
 ## 대시보드와 시연

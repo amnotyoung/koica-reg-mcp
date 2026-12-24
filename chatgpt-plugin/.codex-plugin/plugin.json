@@ -1,9 +1,9 @@
 {
   "name": "koica-public-reg-search",
-  "version": "0.1.1",
+  "version": "0.1.3",
   "description": "한국국제협력단(KOICA) 공개 규정을 검색하고 조문과 별표를 조회합니다.",
   "author": {
-    "name": "amnotyoung",
+    "name": "김우영",
     "url": "https://github.com/amnotyoung/koica-reg-mcp"
   },
   "homepage": "https://github.com/amnotyoung/koica-reg-mcp",
@@ -13,7 +13,7 @@
     "displayName": "KOICA 공개규정 검색(비공식)",
     "shortDescription": "조문·별표 조회와 인용 확인",
     "longDescription": "한국국제협력단(KOICA) 공개 규정을 검색하고 조문과 별표를 조회합니다. 국제개발협력 실무자와 연구자가 ALIO 공시 자료로 구축한 색인에서 인용한 조문의 존재 여부를 확인하고 관련 조문과 개정일을 비교할 수 있습니다. KOICA가 운영하지 않는 독립 프로젝트입니다. 공시와 색인 갱신 사이에 시차가 있으므로 중요한 판단 전에는 공식 원문을 확인하세요. 개인정보와 비공개 문서는 입력하지 마세요.",
-    "developerName": "amnotyoung",
+    "developerName": "김우영",
     "category": "Productivity",
     "websiteURL": "https://github.com/amnotyoung/koica-reg-mcp",
     "supportURL": "https://github.com/amnotyoung/koica-reg-mcp/issues",
@@ -26,7 +26,14 @@
     ],
     "brandColor": "#123D53",
     "composerIcon": "./assets/book.svg",
-    "logo": "./assets/book.svg"
+    "logo": "./assets/book.svg",
+    "capabilities": [
+      "KOICA 공개 규정 검색",
+      "조문·별표·별지 조회",
+      "조문 번호와 제목 확인",
+      "관련 조문 탐색",
+      "상위·하위 규정 개정일 비교"
+    ]
   },
   "extensions": {
     "com.openai": {
