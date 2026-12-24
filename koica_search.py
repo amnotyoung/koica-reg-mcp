@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import json
 import math
 import os
@@ -733,6 +734,7 @@ def _search_result(
             "chapter": article.chapter,
             "article": article.article,
             "article_title": article.article_title,
+            "is_supplementary": article.is_supplementary,
         }
     attachment = item
     assert isinstance(attachment, Attachment)
@@ -744,6 +746,123 @@ def _search_result(
     }
 
 
+# 질문 문구 자체가 본문과 우연히 일치하는 경우를 줄인다.
+_QUERY_FILLER = {
+    "koica", "코이카", "한국국제협력단", "조문", "본문", "알려줘", "찾아줘",
+    "보여줘", "관련", "대해", "때문", "싶다", "있나", "되나", "하나",
+}
+_EXPLICIT_ARTICLE = re.compile(
+    r"(?:제\s*)?([0-9]{1,5})\s*조(?:\s*의\s*([0-9]{1,5}))?"
+    r"(?:[은는을를의])?\s*(?:(?:본문|전문|내용|원문)[을를]?)?\s*"
+    r"(?:보여줘|찾아줘|알려줘|조회)?[.?!]*$"
+)
+
+
+def _direct_article(
+    query: str, source: Optional[str], articles: list[Article], allowed: list[bool],
+) -> Optional[list[int]]:
+    """단일 규정명과 조문 번호만 지정한 요청은 다른 조문의 인용보다 원문을 우선."""
+    text = " ".join(_nfc(query).split())
+    match = _EXPLICIT_ARTICLE.search(text)
+    if not match:
+        return None
+    name = text[:match.start()].strip(" 「」『』")
+    if not name:
+        name = source
+    if not name:
+        return None
+    number, sub = int(match[1]), int(match[2] or 0)
+    names = {a.source for a in articles}
+    if name not in names:
+        name = re.sub(r"^(?:KOICA|코이카|한국국제협력단)\s+", "", name, flags=re.I).strip("「」『』")
+        if name not in names:
+            return None
+    return [
+        i for i, a in enumerate(articles)
+        if allowed[i] and a.source == name and not a.is_supplementary
+        and (a.article_no, a.article_sub) == (number, sub)
+    ]
+
+
+def _heading_grams(text: str) -> set[str]:
+    return set(_bigrams(re.sub(r"[^가-힣A-Za-z0-9]", "", text).lower()))
+
+
+def _heading_overlap(query_grams: set[str], text: str) -> float:
+    grams = _heading_grams(text)
+    return len(query_grams & grams) / math.sqrt(len(grams)) if grams else 0.0
+
+
+def _rerank_hybrid(
+    ranked: list[tuple[tuple[str, int], float]],
+    query: str,
+    articles: list[Article],
+    attachments: list[Attachment],
+    *,
+    diversify: bool,
+    supplementary: bool,
+) -> list[tuple[tuple[str, int], float]]:
+    """RRF 후보의 규정명·표제 일치를 보강하고 같은 규정의 반복 노출을 줄인다."""
+    from semantic_search import query_aliases
+
+    terms = [t for t in tokenize(query) if t.lower() not in _QUERY_FILLER]
+    aliases = tokenize(" ".join(query_aliases(query)))
+    grams = _heading_grams(" ".join(terms + aliases))
+    result = []
+    sources = {}
+    for key, score in ranked:
+        kind, index = key
+        item = articles[index] if kind == "article" else attachments[index]
+        title = item.article_title if kind == "article" else item.title
+        sources[key] = item.source
+        # RRF 한 채널 1위는 약 0.016. 긴 규정명은 우연히 겹치는 음절도 많다.
+        score += 0.004 * _heading_overlap(grams, item.source)
+        score += 0.002 * _heading_overlap(grams, title)
+        # 의미 모델에 입력한 통제어를 표제·본문과 대조한다.
+        for term in aliases:
+            if term in item.source:
+                score += 0.009
+            if term in title:
+                score += 0.024 if term == title else 0.012
+            elif term in item.body:
+                score += 0.003
+        if kind == "article" and item.is_supplementary:
+            if not supplementary:
+                score *= 0.25
+            elif title and title in query:
+                score += 0.02
+        result.append((key, score))
+    result.sort(key=lambda row: -row[1])
+    if diversify:
+        counts = {}
+        for i, (key, score) in enumerate(result):
+            name = sources[key]
+            seen = counts.get(name, 0)
+            result[i] = (key, score / (1 + 0.4 * seen))
+            counts[name] = seen + 1
+        result.sort(key=lambda row: -row[1])
+    return result
+
+
+_DUTY_CACHE = None
+
+
+def _duty_index(articles, attachments):
+    """Cache by index identity. Rebuilds and test fixtures get a fresh mapping."""
+    global _DUTY_CACHE
+    import duty_search
+
+    cached = _DUTY_CACHE
+    if cached is None or cached[0] is not articles or cached[1] is not attachments:
+        try:
+            index = duty_search.load(articles, attachments)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            logging.getLogger(__name__).warning("업무 연결을 읽을 수 없어 기본 검색을 사용합니다.")
+            index = duty_search.DutyIndex([])
+        cached = _DUTY_CACHE = (articles, attachments, index)
+    return cached[2]
+
+
 def search(
     query: str,
     category: Optional[str] = None,
@@ -752,6 +871,8 @@ def search(
     fuzzy: bool = False,
     include_attachments: bool = False,
     mode: str = "hybrid",
+    *,
+    duty_index=None,
 ) -> list[dict]:
     """Search regulations with keyword, semantic, or fused hybrid retrieval.
 
@@ -782,6 +903,14 @@ def search(
         and (not source or source_match(source, attachment.source))
         for attachment in attachments
     ]
+
+    if normalized_mode == "hybrid":
+        direct = _direct_article(query, source, articles, article_allowed)
+        if direct is not None:
+            return [_search_result(
+                key=("article", i), item=articles[i], position=0, score=1.0,
+                search_mode="hybrid", keyword_score=1.0, semantic_score=None,
+            ) for i in direct[:limit]]
 
     candidate_limit = max(limit, HYBRID_CANDIDATE_LIMIT)
 
@@ -847,6 +976,7 @@ def search(
         (row["kind"], row["item_index"]): row for row in semantic_rows
     }
 
+    duty_notes = {}
     if normalized_mode == "keyword" or semantic_failed:
         ranked = [(key, details["score"]) for key, details in keyword_details.items()]
         effective_mode = "keyword" if normalized_mode == "keyword" else "keyword_fallback"
@@ -865,12 +995,32 @@ def search(
             keyword_keys,
             semantic_keys,
         )
-        ranked = _preserve_channel_heads(
-            ranked,
-            keyword_keys,
-            semantic_keys,
-            limit=limit,
+        supplementary = any(t in query for t in (
+            "부칙", "시행일", "시행시기", "경과조치", "시행 날짜", "시행 시기", "부터 시행",
+        ))
+        ranked = _rerank_hybrid(
+            ranked, query, articles, attachments,
+            diversify=not source, supplementary=supplementary,
         )
+        # 부칙을 낮춘 뒤 원래 채널의 1위라는 이유로 다시 강제 삽입하지 않는다.
+        if not supplementary:
+            def main_keys(keys):
+                return [key for key in keys
+                        if key[0] != "article" or not articles[key[1]].is_supplementary]
+
+            keyword_keys = main_keys(keyword_keys)
+            semantic_keys = main_keys(semantic_keys)
+        if not supplementary and not source and not include_attachments:
+            from duty_search import boost
+
+            if duty_index is None:
+                duty_index = _duty_index(articles, attachments)
+            ranked, duty_notes = boost(duty_index, query, ranked, articles, article_allowed)
+        # With only two slots the two old heads would evict the new first hit.
+        if not (limit == 2 and ranked and ranked[0][0] in duty_notes):
+            ranked = _preserve_channel_heads(
+                ranked, keyword_keys, semantic_keys, limit=limit,
+            )
         effective_mode = "hybrid"
 
     output: list[dict] = []
@@ -884,7 +1034,7 @@ def search(
             position = int(keyword_detail["position"])
         elif semantic_detail is not None:
             position = (int(semantic_detail["start"]) + int(semantic_detail["end"])) // 2
-        else:  # Defensive only: every ranked key came from one of the channels.
+        else:  # A reviewed duty can add an article missing from both channels.
             position = -1
         output.append(
             _search_result(
@@ -901,6 +1051,10 @@ def search(
                 ),
             )
         )
+        if key in duty_notes:
+            output[-1]["duty_match"] = duty_notes[key]
+            if keyword_detail is None and semantic_detail is None:
+                output[-1]["matched_by"] = "duty"
     return output
 
 

@@ -19,8 +19,9 @@ import semantic_search as ss
 ROOT = Path(__file__).resolve().parent
 FILES = ("index.json", "semantic_vectors.npy", "semantic_meta.json")
 PRODUCERS = (
-    "koica_search.py", "semantic_search.py", "index_artifact.py",
+    "koica_search.py", "duty_search.py", "data/duty_links.json", "semantic_search.py", "index_artifact.py",
     "requirements.lock.txt", "tests/evaluate_semantic_quality.py",
+    "tests/search_quality.py", "tests/search_protocol.json", "tests/fixtures/search_questions.json",
 )
 
 
