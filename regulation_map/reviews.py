@@ -153,7 +153,8 @@ def apply_reviews(departments, articles, source_texts, catalog, relations, deleg
         stale_count = len(review["link_ids"]) - len(links)
         task["review"] = {"status": "stale" if stale_count or not fresh_task else "partial" if links else "no_direct_basis",
                           "scope": review["scope"], "gaps": review["gaps"],
-                          "reviewed_at": catalog["reviewed_at"], "reviewer": catalog["reviewer"],
+                          "reviewed_at": review.get("reviewed_at", catalog["reviewed_at"]),
+                          "reviewer": catalog["reviewer"],
                           "stale_links": stale_count, "searched_sources": review.get("searched_sources", []),
                           "direct_mapping_status": review.get("direct_mapping_status")}
         if "delegation_reference" in review:
