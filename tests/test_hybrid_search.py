@@ -121,6 +121,58 @@ class ReciprocalRankFusionTests(unittest.TestCase):
         self.assertIn(semantic_head, [key for key, _score in selected])
 
 
+class HybridRankingTests(unittest.TestCase):
+    def test_exact_request_uses_main_article_and_respects_filters(self):
+        main = make_article(article_no=45, article_sub=3, title="육아휴직")
+        supplement = make_article(article_no=45, article_sub=3, title="시행일")
+        supplement.is_supplementary = True
+        with (
+            patch.object(ks, "load_index", return_value=[supplement, main]),
+            patch.object(ks, "load_attachments", return_value=[]),
+            patch.object(semantic_search, "semantic_rank") as dense,
+        ):
+            for query, source in [
+                ("KOICA 인사규정 제45조의3 본문을 보여줘.", None),
+                ("「인사규정」 45조의3", None),
+                ("제45조의3", "인사규정"),
+            ]:
+                rows = ks.search(query, source=source)
+                self.assertEqual([r["article_title"] for r in rows], ["육아휴직"])
+            self.assertEqual(ks.search("인사규정 제999조"), [])
+            self.assertEqual(ks.search("인사규정 제45조의3", category="지침"), [])
+            self.assertEqual(ks.search("인사규정 제45조의3", source="복무규정"), [])
+            dense.assert_not_called()
+
+    def test_multi_article_and_topical_queries_still_search(self):
+        for text in ["인사규정 제1조와 제2조", "인사규정 제1조 관련 사례", "제1조"]:
+            self.assertIsNone(ks._direct_article(text, None, [make_article()], [True]))
+
+    def test_supplementary_head_is_not_forced_back_into_results(self):
+        items = [
+            make_article(title="시행일", body="승진 " * 20),
+            make_article(title="승진", body="승진 요건"),
+            make_article(title="승진심사", body="심사 기준"),
+        ]
+        items[0].is_supplementary = True
+        dense = [dict(kind="article", item_index=i, score=0.9, start=0, end=2)
+                 for i in range(3)]
+        with (
+            patch.object(ks, "load_index", return_value=items),
+            patch.object(ks, "load_attachments", return_value=[]),
+            patch.object(semantic_search, "semantic_rank", return_value=dense),
+        ):
+            self.assertNotIn("시행일", [r["article_title"] for r in ks.search("승진", limit=2)])
+            self.assertEqual(ks.search("승진 시행일", limit=1)[0]["article_title"], "시행일")
+
+    def test_repeated_source_discount_is_optional(self):
+        items = [make_article(), make_article(), make_article(source="복무규정")]
+        rows = [(("article", i), 0.03 - i * 0.001) for i in range(3)]
+        for diversify, expected in [(True, [0, 2, 1]), (False, [0, 1, 2])]:
+            result = ks._rerank_hybrid(rows, "신청", items, [],
+                                       diversify=diversify, supplementary=False)
+            self.assertEqual([key[1] for key, _ in result], expected)
+
+
 class HybridSearchContractTests(unittest.TestCase):
     def test_legacy_positional_call_falls_back_to_the_keyword_ranking(self):
         article = make_article(

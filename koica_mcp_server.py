@@ -26,6 +26,7 @@ import sys
 from typing import Literal, Optional
 
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 
 import koica_search as ks
 import usage_stats as _usage  # 도구 호출 횟수 집계(개인정보 미수집, best-effort)
@@ -36,16 +37,16 @@ import usage_stats as _usage  # 도구 호출 횟수 집계(개인정보 미수�
 # 이게 없으면 클라이언트가 커넥터를 연결해도 도구를 언제 호출할지 몰라 헤맬 수 있다.
 SERVER_INSTRUCTIONS = """KOICA(한국국제협력단) 사내 규정 검색·조회 서버입니다.
 
-KOICA 내부 규정 149종 — 인사·복무·보수·승진·평정·징계·채용·직제·회계·계약·조달·감사·복리후생, 그리고 무상원조·국별협력·민관협력·글로벌연수 등 사업 규정 — 과 그 조문·별표·별지를 다룹니다.
+ALIO에 공개된 KOICA 내부 규정 — 인사·복무·보수·승진·평정·징계·채용·직제·회계·계약·조달·감사·복리후생, 그리고 무상원조·국별협력·민관협력·글로벌연수 등 사업 규정 — 과 그 조문·별표·별지를 다룹니다.
 
-사용자가 KOICA/코이카 규정이나 사내 규정의 조문·기준·절차를 물으면(예: "승진 가점", "인사규정 몇 조", "육아휴직 규정", "출장 여비 기준", "징계 절차", "사업심사위원회 구성") 반드시 이 서버의 도구를 사용하세요:
-- search_regulation: 자연어 조문 검색 — 가장 먼저 사용
+KOICA가 운영하지 않는 독립 검색 서비스입니다. KOICA 규정에 관한 질문에 다음 도구를 사용할 수 있습니다.
+- search_regulation: 주제나 키워드로 조문 검색
 - get_article: 규정명+조문번호로 본문 전체 조회
 - list_sources: 인덱싱된 규정 목록
 - verify_citation: 인용한 "○○규정 제○조"의 실재 여부 검증
 - find_references / compliance_radar / list_attachments / get_attachment
 
-외부 법령(국가공무원법·공공기관운영법 등)이 아니라 KOICA 사내 규정에 한합니다. 답변에는 조문 출처(citation)를 함께 제시하세요."""
+외부 법령(국가공무원법·공공기관운영법 등)이 아니라 KOICA 사내 규정에 한합니다. 답변에는 조문 출처(citation)를 제시하고, page_url이 있으면 ALIO 공시 원문을 연결하세요. collected_at은 해당 판본의 수집일입니다."""
 
 
 def register_tools(mcp: FastMCP, include_admin: bool = True,
@@ -61,7 +62,10 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
             배포에서는 출처 불명 questions.json을 노출하지 않도록 False로 둔다.
     """
 
-    @mcp.tool()
+    # 공개 도구는 서버에 구축된 규정 색인 안에서만 조회한다.
+    lookup = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
+
+    @mcp.tool(annotations=lookup)
     def search_regulation(
         query: str,
         category: Optional[str] = None,
@@ -78,7 +82,8 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
         예: "승진 가점", "육아휴직", "출장 여비 기준", "인사위원회 구성", "징계 절차".
 
         Args:
-            query: 자연어 검색어 (예: "인사위원회 구성")
+            query: 자연어 검색어. 해외사무소 업무는 사무소와 사업 유형을 포함하면
+                업무분장 연결을 구분할 수 있다(예: "해외사무소 다자협력사업 종료 보고").
             category: 규정 유형 필터 (규정/시행세칙/지침/기준/정관). 대부분은
                 source(규정명)나 전문검색이 더 유용하며, 유형으로 좁힐 때만 사용.
             source: 규정명 부분일치 (예: "인사규정") — 가장 자주 쓰는 필터
@@ -97,6 +102,9 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
             결과 배열. 항목의 type 필드로 "article"/"attachment" 구분.
             article: source/article/article_title/snippet/citation/score
             attachment: source/kind/label/title/snippet/citation/score
+            duty_match가 있으면 AI가 검토한 업무분장 연결을 순위에 반영한 결과다.
+            related_source는 규정 단위 참고이며, supporting은 보조 자료다.
+            사무소 권한이나 전결 여부는 연결만으로 단정하지 말고 조문을 확인한다.
         """
         _usage.record("search_regulation", text=query)
         return ks.search(
@@ -109,7 +117,7 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
             mode=mode,
         )
 
-    @mcp.tool()
+    @mcp.tool(annotations=lookup)
     def list_attachments(
         source: Optional[str] = None,
         category: Optional[str] = None,
@@ -131,7 +139,7 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
         _usage.record("list_attachments")
         return ks.list_attachments(source=source, category=category, kind=kind, include_deleted=include_deleted)
 
-    @mcp.tool()
+    @mcp.tool(annotations=lookup)
     def get_attachment(source: str, label: str) -> list[dict]:
         """별표·별지 본문 전체 조회.
 
@@ -143,7 +151,7 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
         _usage.record("get_attachment")
         return ks.get_attachment(source, label)
 
-    @mcp.tool()
+    @mcp.tool(annotations=lookup)
     def get_article(source: str, article: str) -> list[dict]:
         """규정명·조문 번호로 조문 본문 전체 조회.
 
@@ -157,13 +165,16 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
         _usage.record("get_article")
         return ks.get_article(source, article)
 
-    @mcp.tool()
+    @mcp.tool(annotations=lookup)
     def verify_citation(text: str) -> list[dict]:
         """텍스트 안의 모든 '{규정명} 제N조' 인용을 인덱스로 교차검증.
 
         LLM이 지어낸 가짜 조문(환각)을 잡아낼 때 사용. 각 인용을
-        ok / not_found / unknown_source 셋 중 하나로 분류하고,
+        ok / content_mismatch / not_found / unknown_source로 분류하고,
         not_found인 경우 해당 규정의 실제 조문 범위를 함께 안내.
+        verification_scope는 규정명(source), 조문 존재(article), 제목 대조 포함
+        (article_and_title) 중 하나다. ok여도 claim_verified는 null이며,
+        인용 문장의 주장이나 실제 적용 여부는 조문 본문을 읽고 따로 판단한다.
 
         한 번에 텍스트 20,000자·인용 200건까지 검증한다. 이를 넘으면 앞부분만
         검증하고 마지막에 status="truncated" 항목으로 미검증 건수를 알리므로,
@@ -175,7 +186,7 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
         _usage.record("verify_citation", text=text)
         return ks.verify_citation(text)
 
-    @mcp.tool()
+    @mcp.tool(annotations=lookup)
     def find_references(source: str, article: str, limit: int = 20,
                         include_mermaid: bool = False) -> dict:
         """대상 조문의 정방향·역방향 인용 관계 그래프.
@@ -194,13 +205,14 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
                 claude.ai 등에서 인용망을 바로 시각화할 때 사용.
 
         Returns:
-            status가 ok / not_found / invalid_article 중 하나. 조문을 찾지 못해도
-            오류가 아니라 빈 그래프(outgoing·incoming 0건)로 반환합니다.
+            status가 ok / ambiguous_source / not_found / invalid_article 중 하나. 조문을 찾지 못하면
+            빈 그래프(outgoing·incoming 0건)로 반환합니다. 규정명이 여러 후보에 매칭되면
+            ambiguous_source와 candidates를 반환하므로 정확한 규정명으로 다시 호출하세요.
         """
         _usage.record("find_references")
         return ks.find_references(source, article, limit=limit, include_mermaid=include_mermaid)
 
-    @mcp.tool()
+    @mcp.tool(annotations=lookup)
     def compliance_radar(source: Optional[str] = None) -> list[dict]:
         """규정 정비 레이더 — 시행세칙·지침이 모(母)규정 개정에 뒤처졌는지 점검.
 
@@ -219,7 +231,7 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
         _usage.record("compliance_radar")
         return ks.compliance_radar(source=source)
 
-    @mcp.tool()
+    @mcp.tool(annotations=lookup)
     def list_sources(category: Optional[str] = None) -> list[dict]:
         """인덱싱된 KOICA 현행 규정 목록.
 
@@ -241,7 +253,7 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
                 by_src[key] = {
                     "source": a.source,
                     "category": a.category,
-                    "revision": a.revision,
+                    **ks.source_metadata(a),
                     "article_count": 0,
                 }
             by_src[key]["article_count"] += 1

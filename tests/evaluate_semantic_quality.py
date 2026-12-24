@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import koica_search as ks  # noqa: E402
+from search_quality import check_quality
 
 
 CASES = (
@@ -63,42 +63,5 @@ CASES = (
 )
 
 
-def recall_at_10(mode: str) -> tuple[int, list[str]]:
-    hits = 0
-    misses: list[str] = []
-    for query, expected_citation in CASES:
-        citations = {
-            row["citation"] for row in ks.search(query, limit=10, mode=mode)
-        }
-        if expected_citation in citations:
-            hits += 1
-        else:
-            misses.append(f"{query} → {expected_citation}")
-    return hits, misses
-
-
-def main() -> None:
-    keyword_hits, _ = recall_at_10("keyword")
-    hybrid_hits, hybrid_misses = recall_at_10("hybrid")
-    total = len(CASES)
-    print(
-        f"한국어 의역 Recall@10: keyword={keyword_hits}/{total}, "
-        f"hybrid={hybrid_hits}/{total}"
-    )
-    for miss in hybrid_misses:
-        print(f"MISS: {miss}")
-
-    # Every fixed case names a current, directly responsive article.  Requiring all
-    # 15 also catches small ONNX/platform ranking differences seen in remote builds.
-    minimum_hits = total
-    minimum_gain = 6
-    if hybrid_hits < minimum_hits:
-        raise SystemExit(f"hybrid Recall@10 미달: {hybrid_hits} < {minimum_hits}")
-    if hybrid_hits - keyword_hits < minimum_gain:
-        raise SystemExit(
-            f"keyword 대비 hybrid 개선폭 미달: {hybrid_hits - keyword_hits} < {minimum_gain}"
-        )
-
-
 if __name__ == "__main__":
-    main()
+    check_quality(CASES)

@@ -170,19 +170,23 @@ def runtime_paused(now: float | None = None) -> bool:
     return (time.time() if now is None else now) - modified_at <= max_age
 
 
-def expand_query(query: str) -> str:
-    """Append narrow KOICA-domain aliases for colloquial Korean expressions."""
+def query_aliases(query: str) -> list[str]:
+    """Share ordered domain terms between dense retrieval and hybrid reranking."""
 
     additions: list[str] = []
     for pattern, terms in _QUERY_ALIAS_RULES:
         if pattern.search(query):
             additions.append(terms)
+    return list(dict.fromkeys(additions))
+
+
+def expand_query(query: str) -> str:
+    additions = query_aliases(query)
     if not additions:
         return query
     # A single query can activate complementary rules (for example late delivery,
     # no fault, and a penalty).  Preserve rule order while removing repeats.
-    unique = list(dict.fromkeys(additions))
-    return f"{query}\n관련 규정 용어: {' '.join(unique)}"
+    return f"{query}\n관련 규정 용어: {' '.join(additions)}"
 
 
 def default_model_dir() -> Path:
