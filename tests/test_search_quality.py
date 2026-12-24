@@ -52,8 +52,8 @@ class QualityGateTests(unittest.TestCase):
     def test_case_sets_are_disjoint_and_complete(self):
         sets = quality.article_sets(CASES)
         self.assertEqual({k: len(v) for k, v in sets.items()},
-                         {"paraphrase": 15, "general": 16, "new_topics": 16})
-        self.assertEqual(len({q for cases in sets.values() for q, _ in cases}), 47)
+                         {"paraphrase": 15, "general": 16, "new_topics": 16, "unseen": 24})
+        self.assertEqual(len({q for cases in sets.values() for q, _ in cases}), 71)
 
     def test_unavailable_core_is_not_a_miss(self):
         rows = [{"core_top1": None, "core_in_call": None, "recall_call": .5,
