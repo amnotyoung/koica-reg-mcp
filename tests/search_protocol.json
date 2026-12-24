@@ -1,0 +1,34 @@
+{
+  "version": 2,
+  "primary": "All test duties with opposite-split links only. Each duty has equal weight. No regional weighting.",
+  "article_sets": "15 existing paraphrases, 16 previous general questions, 16 new topic questions, 24 unseen questions. Exact citation of a main article at ranks 1, 3, 10.",
+  "gates": {
+    "paraphrase": [12, 14, 15],
+    "general": [10, 13, 15],
+    "duty": {"cases": 200, "core_n": 150, "needed_n": 190, "core_top1": 0.35, "core_in_call": 0.77, "recall_call": 0.68},
+    "exact_lookup": "Every positive must return only the requested main article. Every missing number must return an empty list."
+  },
+  "new_topics": "Diagnostic only. Failures were inspected on 2026-12-24 to fix two wrong labels and choose aliases, so this set no longer estimates unseen performance.",
+  "unseen": "Diagnostic only. Written from randomly sampled articles and committed on 2026-12-24 before any search or alias change. Do not add aliases from its failures. Replace the set once it has been used for tuning.",
+  "ablation": {
+    "repeats": 3,
+    "variants": {
+      "A": ["keyword"],
+      "B": ["semantic"],
+      "C": ["hybrid"],
+      "D": ["hybrid", "rerank"],
+      "E": ["hybrid", "rerank", "aliases"],
+      "F": ["hybrid", "rerank", "aliases", "duties"],
+      "G": ["hybrid", "rerank", "aliases", "duties", "office"],
+      "H": ["hybrid", "rerank", "duties", "office"],
+      "I": ["hybrid", "aliases", "duties", "office"]
+    },
+    "remove_from_G": {"rerank":"I", "aliases":"H", "duties_including_office":"E", "office":"F"},
+    "decision": "Median across fresh processes. Keep if full minus reduced improves duty core Top1 or mean needed recall by at least 2 percentage points, or article Top3 by at least 2 questions, without losing more than 2 points on either duty metric or more than one Top3 question. Mixed effects require review. If below threshold, prefer simpler default unless a distinct regression probe fails. Preserve user-selectable modes.",
+    "duty_gain": 0.02,
+    "article_gain": 2,
+    "article_loss_tolerance": 1,
+    "probes": "Existing ambiguity, programme disambiguation, exact lookup and stale evidence regression tests must remain green.",
+    "cost": "Warm p50 and p95 wall time per query, peak process RSS including index. Compare on the same host, not a production SLA."
+  }
+}

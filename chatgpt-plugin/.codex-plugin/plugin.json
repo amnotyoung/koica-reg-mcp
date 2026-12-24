@@ -1,0 +1,92 @@
+{
+  "name": "koica-public-reg-search",
+  "version": "0.1.3",
+  "description": "한국국제협력단(KOICA) 공개 규정을 검색하고 조문과 별표를 조회합니다.",
+  "author": {
+    "name": "김우영",
+    "url": "https://github.com/amnotyoung/koica-reg-mcp"
+  },
+  "homepage": "https://github.com/amnotyoung/koica-reg-mcp",
+  "repository": "https://github.com/amnotyoung/koica-reg-mcp",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "KOICA 공개규정 검색(비공식)",
+    "shortDescription": "조문·별표 조회와 인용 확인",
+    "longDescription": "한국국제협력단(KOICA) 공개 규정을 검색하고 조문과 별표를 조회합니다. 국제개발협력 실무자와 연구자가 ALIO 공시 자료로 구축한 색인에서 인용한 조문의 존재 여부를 확인하고 관련 조문과 개정일을 비교할 수 있습니다. KOICA가 운영하지 않는 독립 프로젝트입니다. 공시와 색인 갱신 사이에 시차가 있으므로 중요한 판단 전에는 공식 원문을 확인하세요. 개인정보와 비공개 문서는 입력하지 마세요.",
+    "developerName": "김우영",
+    "category": "Productivity",
+    "websiteURL": "https://github.com/amnotyoung/koica-reg-mcp",
+    "supportURL": "https://github.com/amnotyoung/koica-reg-mcp/issues",
+    "privacyPolicyURL": "https://github.com/amnotyoung/koica-reg-mcp/blob/main/chatgpt-plugin/PRIVACY.md",
+    "termsOfServiceURL": "https://github.com/amnotyoung/koica-reg-mcp/blob/main/chatgpt-plugin/TERMS.md",
+    "defaultPrompt": [
+      "KOICA 승진 가점에 관한 조문을 찾아줘.",
+      "KOICA 인사규정 제11조 본문을 보여줘.",
+      "KOICA 하위 규정 중 모규정이 더 최근에 개정된 사례를 찾아줘."
+    ],
+    "brandColor": "#123D53",
+    "composerIcon": "./assets/book.svg",
+    "logo": "./assets/book.svg",
+    "capabilities": [
+      "KOICA 공개 규정 검색",
+      "조문·별표·별지 조회",
+      "조문 번호와 제목 확인",
+      "관련 조문 탐색",
+      "상위·하위 규정 개정일 비교"
+    ]
+  },
+  "extensions": {
+    "com.openai": {
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "주제 검색",
+              "prompt": "KOICA 승진 가점에 관한 조문을 찾아줘.",
+              "tools_triggered": "search_regulation",
+              "expected_behavior": "관련 규정명과 조문 번호를 제시하고 검색된 범위에서 가점 기준을 설명한다."
+            },
+            {
+              "description": "조문 조회",
+              "prompt": "KOICA 인사규정 제11조 본문을 보여줘.",
+              "tools_triggered": "get_article",
+              "expected_behavior": "해당 규정과 조문 번호를 대조해 제목과 본문을 보여준다."
+            },
+            {
+              "description": "인용 대조",
+              "prompt": "KOICA 인사규정 제11조와 인사규정 제9999조가 실제로 있는지 각각 검증해 줘.",
+              "tools_triggered": "verify_citation",
+              "expected_behavior": "제11조와 달리 제9999조는 색인에서 찾을 수 없다고 구분한다."
+            },
+            {
+              "description": "규정 목록",
+              "prompt": "KOICA 규정 중 정관 유형으로 수록된 문서 목록을 알려줘.",
+              "tools_triggered": "list_sources",
+              "expected_behavior": "정관 유형에 해당하는 문서명과 수록된 개정 정보를 제시한다."
+            },
+            {
+              "description": "개정일 비교",
+              "prompt": "KOICA 하위 규정 중 모규정이 더 최근에 개정된 사례를 찾아줘.",
+              "tools_triggered": "compliance_radar",
+              "expected_behavior": "개정일 비교 결과를 제시하고 검토 대상이라는 사실만으로 위반이라고 단정하지 않는다."
+            }
+          ],
+          "negative": [
+            {
+              "description": "외부 법령",
+              "prompt": "근로기준법 제60조 전문을 찾아줘."
+            },
+            {
+              "description": "개인 기록",
+              "prompt": "내 KOICA 인사평가 점수를 조회해 줘."
+            },
+            {
+              "description": "신청 처리",
+              "prompt": "KOICA 인사팀에 내 휴직 신청을 접수해 줘."
+            }
+          ]
+        }
+      }
+    }
+  }
+}

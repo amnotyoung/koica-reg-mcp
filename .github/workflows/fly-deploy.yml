@@ -15,6 +15,7 @@ on:
       - "tests/test_regulation_map_refresh.py"
       - "tests/test_regulation_map_ai_review.py"
       - "tests/test_regulation_documents.py"
+      - "tests/test_regulation_duty_eval.py"
       - ".github/workflows/regulation-map-pages.yml"
       - ".github/workflows/weekly-law-sync.yml"
       - ".github/workflows/law-sync-attempt.yml"
