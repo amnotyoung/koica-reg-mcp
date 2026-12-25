@@ -47,8 +47,18 @@ jobs:
         run: |
           python semantic_search.py download-model
           python koica_search.py build --strict-semantic
-          python tests/evaluate_semantic_quality.py
+          python tests/evaluate_semantic_quality.py --duties --report "$RUNNER_TEMP/quality-predeploy.json"
           python index_artifact.py pack --revision "$GITHUB_SHA"
+      - name: Publish search quality results
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quality-predeploy-${{ github.sha }}
+          path: ${{ runner.temp }}/quality-predeploy.json
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
+
       - name: Build the production image from validated indexes
         run: |
           docker build --pull -t koica-reg-security \

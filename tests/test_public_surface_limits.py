@@ -96,8 +96,30 @@ class RemoteTransportTests(unittest.TestCase):
 
         import server_http
 
-        names = {tool.name for tool in asyncio.run(server_http.mcp.list_tools())}
-        self.assertEqual(names & {"update", "sync_from_alio", "find_questions"}, set())
+        tools = asyncio.run(server_http.mcp.list_tools())
+        self.assertEqual({tool.name for tool in tools}, {
+            "search_regulation", "get_article", "verify_citation", "find_references",
+            "compliance_radar", "list_attachments", "get_attachment", "list_sources",
+        })
+        for tool in tools:
+            with self.subTest(name=tool.name):
+                self.assertIs(tool.annotations.readOnlyHint, True)
+                self.assertIs(tool.annotations.destructiveHint, False)
+                self.assertIs(tool.annotations.openWorldHint, False)
+
+    def test_domain_challenge(self):
+        import os
+        from starlette.testclient import TestClient
+        import server_http
+
+        path = "/.well-known/openai-apps-challenge"
+        with TestClient(server_http.mcp.streamable_http_app()) as client:
+            with patch.dict(os.environ, OPENAI_APPS_CHALLENGE=""):
+                self.assertEqual(client.get(path).status_code, 404)
+            with patch.dict(os.environ, OPENAI_APPS_CHALLENGE="sample-token"):
+                response = client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.content, b"sample-token")
 
 
 if __name__ == "__main__":

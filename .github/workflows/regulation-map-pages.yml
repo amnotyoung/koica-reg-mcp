@@ -45,6 +45,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_regulation_map*.py'
           python -m unittest discover -s tests -p 'test_regulation_documents.py'
+          python -m unittest discover -s tests -p 'test_regulation_duty_eval.py'
           node tests/test_map_model.cjs
       - name: Report review status
         continue-on-error: true

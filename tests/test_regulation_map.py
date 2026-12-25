@@ -289,6 +289,14 @@ class BundleTests(unittest.TestCase):
 
 
 class ContentReviewTests(unittest.TestCase):
+    def test_evidence_revision_matches_its_reviewed_source(self):
+        catalog = json.loads((ROOT / "regulation_map/content_reviews.json").read_text())
+        for key, link in catalog["links"].items():
+            for evidence in link["evidence"]:
+                snapshot = catalog["source_snapshots"][evidence["source"]]
+                self.assertEqual(evidence["revision"], snapshot["revision"],
+                                 f"{key}: {evidence['source']} {evidence['article']}")
+
     def test_reassessed_duties_keep_common_procedures_distinct_from_direct_authority(self):
         catalog = json.loads((ROOT / "regulation_map/content_reviews.json").read_text())
         reassessed = [r for r in catalog["duty_reviews"] if r.get("direct_mapping_status") == "not_established"
@@ -389,6 +397,15 @@ class ContentReviewTests(unittest.TestCase):
         self.assertEqual(self.departments[0]["duties"][0]["links"][0]["source"], "회계규정")
         self.assertEqual(self.departments[0]["duties"][1]["links"], [])
         self.assertEqual(self.departments[0]["duties"][1]["review"]["status"], "unreviewed")
+
+    def test_duty_review_date_overrides_only_the_reassessed_duty(self):
+        updated = deepcopy(self.catalog["duty_reviews"][0])
+        updated.update(duty_id="d2", duty_sha256=digest("자금 출납 관리"), reviewed_at="2026-12-15")
+        self.catalog["duty_reviews"].append(updated)
+        stats = self.apply()
+        self.assertEqual(stats["reviewed_at"], "2026-11-05")
+        self.assertEqual([t["review"]["reviewed_at"] for t in self.departments[0]["duties"]],
+                         ["2026-11-05", "2026-12-15"])
 
     def test_source_revision_hides_link_without_refreshing_review_hash(self):
         before = deepcopy(self.catalog)
