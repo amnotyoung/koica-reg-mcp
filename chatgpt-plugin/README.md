@@ -18,5 +18,5 @@ python3 chatgpt-plugin/package_zip.py
 - Upload new or existing plugin에서 ZIP을 올리고 Metadata & Skills의 진단을 확인한다.
 - MCPs → Connect에서 https://koica-reg-mcp.fly.dev/mcp 와 인증 없음 설정을 확인한다. 포털이 발급한 공개 확인 문자열을 Fly 앱의 OPENAI_APPS_CHALLENGE 환경변수에 지정한다. OpenAI API 키를 넣지 않는다. https://koica-reg-mcp.fly.dev/.well-known/openai-apps-challenge 응답이 해당 문자열과 정확히 일치해야 한다.
 - 도구 스캔에서 8개 조회 도구만 노출되는지 확인한다. 모두 자체 색인만 사용하므로 readOnlyHint는 true, destructiveHint와 openWorldHint는 false다.
-- [심사 사례](.codex-plugin/plugin.json)의 positive 5개와 negative 3개를 각각 새 대화에서 시연한다. 승진 가점 검색 결과에서 출처를 보여 주고 인사규정 제11조 본문을 연다. 제9999조와 대조해 없는 조문이 검출되는지 확인한다. 정관 목록과 개정일 비교 결과를 보여 준다. 외부 법령 검색, 개인 기록 조회, 신청 접수에는 이 도구가 호출되지 않는지 확인한다. 화면에 계정 정보가 노출되지 않도록 한다.
+- [심사 사례](.codex-plugin/plugin.json)의 positive 5개와 negative 3개를 각각 새 대화에서 시연한다. 승진 가점 검색 결과에서 출처를 보여 주고 인사규정 제11조 본문을 연다. 제9999조와 대조해 없는 조문이 검출되는지 확인한다. 정관 목록과 개정일 비교 결과를 보여 준다. 외부 법령 검색, 개인 기록 조회, 날씨 질문은 플러그인을 켜 두되 지정하지 않고 물어, 이 도구가 호출되지 않는지 확인한다. 화면에 계정 정보가 노출되지 않도록 한다.
 - Review details에 심사자가 열 수 있는 녹화 링크를 등록한다. 인증이 필요 없는 서비스다. 제출 권한을 가진 사람이 정책 확인 후 Submit for review를 진행한다. 승인 후 공개 시점을 선택한다.

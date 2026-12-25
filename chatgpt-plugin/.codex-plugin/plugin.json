@@ -1,6 +1,6 @@
 {
   "name": "koica-public-reg-search",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "한국국제협력단(KOICA) 공개 규정을 검색하고 조문과 별표를 조회합니다.",
   "author": {
     "name": "김우영",
@@ -81,8 +81,8 @@
               "prompt": "내 KOICA 인사평가 점수를 조회해 줘."
             },
             {
-              "description": "신청 처리",
-              "prompt": "KOICA 인사팀에 내 휴직 신청을 접수해 줘."
+              "description": "일반 정보",
+              "prompt": "내일 서울 날씨 알려줘."
             }
           ]
         }

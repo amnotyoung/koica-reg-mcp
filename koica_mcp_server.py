@@ -63,9 +63,12 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
     """
 
     # 공개 도구는 서버에 구축된 규정 색인 안에서만 조회한다.
-    lookup = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
+    # 표시 이름은 도구 title과 annotations.title 중 하나만 읽는 클라이언트가 있어 둘 다 넣는다.
+    def lookup(title: str) -> dict:
+        return {"title": title, "annotations": ToolAnnotations(
+            title=title, readOnlyHint=True, destructiveHint=False, openWorldHint=False)}
 
-    @mcp.tool(annotations=lookup)
+    @mcp.tool(**lookup("KOICA 규정 검색"))
     def search_regulation(
         query: str,
         category: Optional[str] = None,
@@ -123,7 +126,7 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
             mode=mode,
         )
 
-    @mcp.tool(annotations=lookup)
+    @mcp.tool(**lookup("별표·별지 목록"))
     def list_attachments(
         source: Optional[str] = None,
         category: Optional[str] = None,
@@ -145,7 +148,7 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
         _usage.record("list_attachments")
         return ks.list_attachments(source=source, category=category, kind=kind, include_deleted=include_deleted)
 
-    @mcp.tool(annotations=lookup)
+    @mcp.tool(**lookup("별표·별지 본문 조회"))
     def get_attachment(source: str, label: str) -> list[dict]:
         """별표·별지 본문 전체 조회.
 
@@ -157,7 +160,7 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
         _usage.record("get_attachment")
         return ks.get_attachment(source, label)
 
-    @mcp.tool(annotations=lookup)
+    @mcp.tool(**lookup("조문 본문 조회"))
     def get_article(source: str, article: str) -> list[dict]:
         """규정명·조문 번호로 조문 본문 전체 조회.
 
@@ -171,7 +174,7 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
         _usage.record("get_article")
         return ks.get_article(source, article)
 
-    @mcp.tool(annotations=lookup)
+    @mcp.tool(**lookup("조문 인용 검증"))
     def verify_citation(text: str) -> list[dict]:
         """텍스트 안의 모든 '{규정명} 제N조' 인용을 인덱스로 교차검증.
 
@@ -192,7 +195,7 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
         _usage.record("verify_citation", text=text)
         return ks.verify_citation(text)
 
-    @mcp.tool(annotations=lookup)
+    @mcp.tool(**lookup("조문 인용 관계 조회"))
     def find_references(source: str, article: str, limit: int = 20,
                         include_mermaid: bool = False) -> dict:
         """대상 조문의 정방향·역방향 인용 관계 그래프.
@@ -218,7 +221,7 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
         _usage.record("find_references")
         return ks.find_references(source, article, limit=limit, include_mermaid=include_mermaid)
 
-    @mcp.tool(annotations=lookup)
+    @mcp.tool(**lookup("규정 개정일 비교"))
     def compliance_radar(source: Optional[str] = None) -> list[dict]:
         """규정 정비 레이더 — 시행세칙·지침이 모(母)규정 개정에 뒤처졌는지 점검.
 
@@ -237,7 +240,7 @@ def register_tools(mcp: FastMCP, include_admin: bool = True,
         _usage.record("compliance_radar")
         return ks.compliance_radar(source=source)
 
-    @mcp.tool(annotations=lookup)
+    @mcp.tool(**lookup("수록 규정 목록"))
     def list_sources(category: Optional[str] = None) -> list[dict]:
         """인덱싱된 KOICA 현행 규정 목록.
 
