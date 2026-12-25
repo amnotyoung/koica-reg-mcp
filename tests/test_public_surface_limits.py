@@ -101,8 +101,11 @@ class RemoteTransportTests(unittest.TestCase):
             "search_regulation", "get_article", "verify_citation", "find_references",
             "compliance_radar", "list_attachments", "get_attachment", "list_sources",
         })
+        self.assertEqual(len({tool.title for tool in tools}), len(tools))
         for tool in tools:
             with self.subTest(name=tool.name):
+                self.assertTrue(tool.title)
+                self.assertEqual(tool.annotations.title, tool.title)
                 self.assertIs(tool.annotations.readOnlyHint, True)
                 self.assertIs(tool.annotations.destructiveHint, False)
                 self.assertIs(tool.annotations.openWorldHint, False)
