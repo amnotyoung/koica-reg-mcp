@@ -46,6 +46,48 @@ class ArticleParserTests(unittest.TestCase):
         self.assertEqual([(a.article_title, a.is_supplementary) for a in articles],
                          [("목적", False), ("시행일", True)])
 
+    def test_supplement_heading_variants_open_a_supplement(self):
+        # 보수규정은 "부칙"만 굵게 쓰고 날짜를 바로 붙이거나 한 칸 띄운다.
+        for heading in ("**부칙**<1995.10.23.>", "**부칙** <2026.12.10.>", "**부칙 <2021.01.06.>**",
+                        "**부 칙** <2016.07.19.>", "부칙<2021.06.24.>", "부 칙 <2016.07.19.>",
+                        "**부칙**", "부칙"):
+            with self.subTest(heading=heading):
+                articles = self.parse(
+                    "**제1조(목적)** 목적을 정한다.\n\n"
+                    f"{heading}\n\n"
+                    "**제1조(시행일)** 승인을 받은 날부터 시행한다.\n\n"
+                    f"{heading}\n\n"
+                    "### 제1조(시행일) 의결을 받은 날부터 시행한다."
+                )
+                # 부칙 줄이 바로 앞 조문의 본문 끝에 붙지 않아야 한다.
+                self.assertEqual(
+                    [(a.article_title, a.body, a.is_supplementary) for a in articles],
+                    [("목적", "목적을 정한다.", False),
+                     ("시행일", "승인을 받은 날부터 시행한다.", True),
+                     ("시행일", "의결을 받은 날부터 시행한다.", True)])
+
+    def test_supplement_mention_in_main_text_is_not_a_boundary(self):
+        for line in ("연구수당은 부칙 제1조에도 불구하고 종전에 따라 지급한다.",
+                     "부칙 제1조에도 불구하고 종전에 따라 지급한다.",
+                     "**부칙** 제1조에도 불구하고 종전에 따라 지급한다.",
+                     "부칙에서 정하는 바에 따른다.",
+                     "종전 규정의 부칙<1995.10.23.>에 따른다."):
+            with self.subTest(line=line):
+                articles = self.parse(f"제1조(목적) 목적을 정한다.\n{line}\n제2조(정의) 용어를 정한다.")
+                self.assertEqual([(a.article, a.is_supplementary) for a in articles],
+                                 [("제1조", False), ("제2조", False)])
+                self.assertIn(line, articles[0].body)
+
+    def test_pay_regulation_has_one_main_article_per_number(self):
+        path = ks.DATA_DIR / "규정_보수규정.md"
+        articles, _ = ks.parse_md(path, "규정")
+        main = [a for a in articles if not a.is_supplementary]
+        self.assertEqual([a.article_title for a in main if a.article == "제1조"], ["목적"])
+        self.assertEqual([a.article_title for a in main if a.article == "제2조"], ["적용범위"])
+        numbers = [a.article for a in main]
+        self.assertEqual(len(numbers), len(set(numbers)))
+        self.assertFalse([a.citation for a in articles if "**부칙**" in a.body])
+
     def test_bold_citations_and_unclosed_markers_stay_in_body(self):
         for line in ("본문 중 **제2조(정의)** 참조", "**제2조(정의)**에 따른다.",
                      "   **제2조(정의)** 들여쓴 인용", "**제2조(정의) 닫히지 않은 강조"):
