@@ -5,6 +5,26 @@
  "count": 149,
  "sources": [
   {
+   "name": "교육훈련 운영지침",
+   "type": "지침",
+   "file": "지침_교육훈련 운영지침.md",
+   "revision": "2026.12.21",
+   "file_no": "246714",
+   "origin": "alio",
+   "collected_at": "2026-12-28",
+   "page_url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0146&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=5450&reportGbn=Y&bid_type=K1100"
+  },
+  {
+   "name": "인사규정 시행세칙",
+   "type": "시행세칙",
+   "file": "시행세칙_인사규정 시행세칙.md",
+   "revision": "2026.12.21",
+   "file_no": "246713",
+   "origin": "alio",
+   "collected_at": "2026-12-28",
+   "page_url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0146&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=4083&reportGbn=Y&bid_type=K1100"
+  },
+  {
    "name": "보수규정",
    "type": "규정",
    "file": "규정_보수규정.md",
@@ -283,16 +303,6 @@
    "origin": "alio",
    "collected_at": "2026-10-27",
    "page_url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0146&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=7389&reportGbn=Y&bid_type=K1400"
-  },
-  {
-   "name": "인사규정 시행세칙",
-   "type": "시행세칙",
-   "file": "시행세칙_인사규정 시행세칙.md",
-   "revision": "2026.06.18",
-   "file_no": "237350",
-   "origin": "alio",
-   "collected_at": "2026-10-27",
-   "page_url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0146&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=4083&reportGbn=Y&bid_type=K1100"
   },
   {
    "name": "직제규정",
@@ -1033,16 +1043,6 @@
    "origin": "alio",
    "collected_at": "2026-07-08",
    "page_url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0146&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=6268&reportGbn=Y&bid_type=K1400"
-  },
-  {
-   "name": "교육훈련 운영지침",
-   "type": "지침",
-   "file": "지침_교육훈련 운영지침.md",
-   "revision": "2024.04.05",
-   "file_no": "197220",
-   "origin": "alio",
-   "collected_at": "2026-10-27",
-   "page_url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0146&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=5450&reportGbn=Y&bid_type=K1100"
   },
   {
    "name": "자산관리규정 시행세칙",
